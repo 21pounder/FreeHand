@@ -1044,10 +1044,7 @@ class Agent:
             return
         tail = self.items[self.saved_len:]
         try:
-            data = json.loads(raw.decode("utf-8"))
-            items = data["items"] if isinstance(data, dict) else data
-            if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
-                raise ValueError("expected {\"items\": [ {...}, ... ]}")
+            items = self._transcript_items(raw)
         except Exception as exc:  # noqa: BLE001
             self.notes.append(f"[harness] transcript.json was edited but could not be loaded ({exc}); the previous transcript is used.")
             self.transcript_sha = sha(raw)
@@ -1096,25 +1093,58 @@ class Agent:
         self.meta["elapsed_s"] = round(now() - self.meta["t0"], 1)
         write_json(self.state_dir / "meta.json", self.meta)
 
+    @staticmethod
+    def _transcript_items(raw: bytes) -> list[dict[str, Any]]:
+        data = json.loads(raw.decode("utf-8"))
+        items = data["items"] if isinstance(data, dict) else data
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            raise ValueError("expected {\"items\": [ {...}, ... ]}")
+        return items
+
+    def _recover_turn(self) -> int:
+        # A crash can leave an output on disk before the corresponding journal entry or counter update.
+        last = 0
+        for path in self.out_dir.iterdir():
+            match = re.fullmatch(r"t([0-9]+)_c[0-9]+\.txt", path.name)
+            if match:
+                last = max(last, int(match[1]))
+        journal = self.log_dir / "journal.jsonl"
+        if journal.is_file():
+            with journal.open("rb") as records:
+                for line in records:
+                    try:
+                        record = json.loads(line)
+                    except (ValueError, RecursionError):  # The last write may have been interrupted.
+                        continue
+                    if isinstance(record, dict) and type(record.get("turn")) is int:
+                        last = max(last, record["turn"])
+        return last
+
     def load_state(self) -> bool:
         """Resume after a restart. Returns True when a previous state existed."""
         meta = read_json(self.state_dir / "meta.json", None)
-        if not meta:
-            return False
+        if not isinstance(meta, dict):
+            meta = {}
         self.meta.update(meta)
+        if type(meta.get("turn")) is not int or meta["turn"] < 0:
+            self.meta["turn"] = self._recover_turn()
         self.edited_pending = bool(self.meta.get("transcript_edit_pending"))
         p = self.h / "transcript.json"
-        if p.exists():
-            raw = p.read_bytes()
-            try:
-                self.items = json.loads(raw.decode("utf-8"))["items"]
-                self.transcript_sha = sha(raw)
-            except Exception:  # noqa: BLE001
-                good = self.state_dir / "transcript.last_good.json"
-                self.items = json.loads(good.read_text(encoding="utf-8"))["items"]
-                self.transcript_sha = ""
-            self.saved_len = len(self.items)
-        return True
+        if not p.exists():
+            return bool(meta)
+        raw = p.read_bytes()
+        try:
+            self.items = self._transcript_items(raw)
+            self.transcript_sha = sha(raw)
+        except (ValueError, KeyError):
+            good = self.state_dir / "transcript.last_good.json"
+            self.items = self._transcript_items(good.read_bytes())
+            self.transcript_sha = ""
+        self.saved_len = len(self.items)
+        # A crash can leave the conversation on disk before its counters. Missing spend isn't zero spend.
+        if self.items and "cost_usd" not in meta:
+            self.meta["cost_known"] = False
+        return bool(meta or self.items)
 
     # ---- model ------------------------------------------------------------------------------------------------------ #
     def credentials(self, force_refresh: bool = False) -> tuple[str | None, str]:
