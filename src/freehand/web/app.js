@@ -2173,13 +2173,14 @@ function drawHistory(history, busy = false, older = null, previews = []) {
   replay(history, busy, fragment);
   if (older) fragment.prepend(earlierButton(older, previews));
   log.replaceChildren(fragment);
-  if (!history.length) { log.append(welcome()); toBottom(); return; }
+  if (!history.length) { log.append(welcome()); toBottom(); findAgain(); return; }
   if (busy) { ensureLive(); foldLive(); }             // opened while the model works
   if (busy) view.clock = Date.now();
   toBottom();
   log.classList.add("arriving");
   clearTimeout(view.arriving);
   view.arriving = setTimeout(() => log.classList.remove("arriving"), 260);
+  findAgain();
 }
 
 // Toolbars and images have state of their own: keep focus, loaded pixels and pending requests as tokens arrive.
@@ -3746,6 +3747,7 @@ function clearSession(loading = false) {
   if (location.hash) history.pushState(null, "", location.pathname);
   log.replaceChildren(welcome());
   toBottom();
+  findAgain();
   setState(null);
   window.freehandSuggestions?.resume();
   if (view.overview) drawSessions();
@@ -6643,12 +6645,15 @@ async function findMatches() {
   const q = $("findtext").value;
   finder.ranges = [];
   if (q && log.querySelector(".earlier")) {
+    // The next conversation may have already finished searching for the very same query.
+    const pending = finder.ranges;
     $("findcount").textContent = "Loading…";
     const wanted = () => !$("findbar").hidden && $("findtext").value === q;
     if (!await loadThrough(0, wanted)) {
-      if (wanted()) $("findcount").textContent = "";
+      if (finder.ranges === pending && wanted()) $("findcount").textContent = "";
       return;
     }
+    if (finder.ranges !== pending || !wanted()) return;
   }
   if (q) finder.ranges = findTextRanges(q);
   finder.at = finder.ranges.length ? Math.min(Math.max(finder.at, 0), finder.ranges.length - 1) : -1;
@@ -6688,6 +6693,12 @@ function stepMatch(by) {
   if (!finder.ranges.length) return findMatches();
   finder.at = (finder.at + by + finder.ranges.length) % finder.ranges.length;
   showMatch();
+}
+// The messages were replaced, so the matches point into the old ones.
+function findAgain() {
+  finder.ranges = [];
+  finder.at = 0;
+  if (!$("findbar").hidden) findMatches();
 }
 function openFind() {
   $("findbar").hidden = false;
