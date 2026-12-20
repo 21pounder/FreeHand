@@ -3753,6 +3753,16 @@ function clearSession(loading = false) {
   if (!document.querySelector(".pop")) $("input").focus();
 }
 
+function drawOpening(data) {
+  setState(null);
+  drawHistory(data.history, atWork(data.state), data.older, data.previews);
+  setState(data.state);
+  if (data.said) {                                    // the reply being written: what there is of it is simply there
+    show({ type: "text", delta: data.said });
+    view.text.shown = view.text.raw.length;
+  }
+}
+
 // carry: the session is being made for what is in the input (picking a model, sending): the text and the images
 // stay where they are, instead of the input showing the new session's empty draft
 async function openSession(id, carry = false, onOpen) {
@@ -3792,9 +3802,7 @@ async function openSession(id, carry = false, onOpen) {
   markSeen(id);
   keep("freehand.lastSession", id);
   if (location.hash !== `#${id}`) history.pushState(null, "", `#${id}`);    // Back goes to the one before
-  setState(null);
-  drawHistory(data.history, atWork(data.state), data.older, data.previews);
-  setState(data.state);
+  drawOpening(data);
   window.freehandSuggestions?.resume();
   // Focus the loaded conversation now, not after the stream handshake: the person may navigate while it connects.
   if (typeof document === "undefined" || document.activeElement === focusStart
@@ -3809,7 +3817,7 @@ async function openSession(id, carry = false, onOpen) {
   if (!current()) return false;
   refreshChanged();
   await new Promise((resolve) => {                // the stream is listening before anything is sent to the session
-    const stream = new EventSource(authURL(`/api/sessions/${id}/events`));
+    const stream = new EventSource(authURL(`/api/sessions/${id}/events?after=${data.seq}`));
     view.stream = stream;
     const ready = () => {
       if (sessionReady === ready) sessionReady = null;
@@ -3825,16 +3833,14 @@ async function openSession(id, carry = false, onOpen) {
       }
       const ev = JSON.parse(message.data);
       if (typeof notice === "function" && view.reconnecting) { view.reconnecting = false; notice(""); }
-      if (ev.type === "hello" && greeted) {
-        if (ev.resumed) {                             // server replayed missed events via Last-Event-ID
-          show(ev);
-          ready();
+      if (ev.type === "hello") {
+        if (ev.snapshot) drawOpening({ ...ev.snapshot, state: ev.state });
+        else if (greeted && !ev.resumed) {             // older servers cannot replace an expired snapshot in place
+          guard(openSession)(id);
           return;
         }
-        guard(openSession)(id);                       // gap exceeded buffer: reload history cleanly
-        return;
+        greeted = true;
       }
-      if (ev.type === "hello") greeted = true;
       show(ev);
       ready();
     };

@@ -265,6 +265,69 @@ def queued_session(page, tmp_path, monkeypatch):
         controller.busy = False
 
 
+def say(controller, text):
+    controller.observe("stream", {"event": "response.output_text.delta", "data": {"delta": text}})
+
+
+def test_reopening_a_conversation_shows_the_reply_from_its_start(page, queued_session):
+    controller = queued_session
+    sid = json.dumps(controller.dir.name)
+    controller.observe("model_call", {"turn": 1})
+    say(controller, "One, ")
+    page.eval("clearSession()")
+    say(controller, "two, ")
+    # more of it comes after the conversation was read and before the page listens
+    page.eval("window.readApi = api; api = async (path, body) => { const data = await readApi(path, body); "
+              "if (path.includes('?history=recent')) await new Promise(resolve => window.releaseRead = resolve); "
+              f"return data; }}; void openSession({sid})")
+    page.wait_for("typeof releaseRead === 'function'")
+    say(controller, "three, ")
+    page.eval("api = readApi; releaseRead()")
+    page.wait_for(f"view.session === {sid} && view.stream?.readyState === 1")
+    say(controller, "four")
+    shown = "[...document.querySelectorAll('#log .say')].map(n => n.textContent.trim()).slice(-1)[0]"
+    page.wait_for(f"{shown} === 'One, two, three, four'")
+    # once it is in the conversation, reopening shows it once
+    controller.agent.items.append({"role": "assistant", "content": "One, two, three, four"})
+    controller.agent.journal("assistant", text="One, two, three, four")
+    page.eval(f"clearSession(); openSession({sid}).then(() => true)")
+    assert page.eval("[...document.querySelectorAll('#log .say')]"
+                     ".filter(n => n.textContent.includes('One, two')).length") == 1
+
+
+def test_first_connection_recovers_an_expired_replay_without_reconnecting(page, queued_session, monkeypatch):
+    c = queued_session
+    c.observe("model_call", {"turn": 1})
+    say(c, "Start ")
+    page.eval("clearSession(); window.readApi = api; window.readCount = 0; "
+              "api = async (path, body) => { const data = await readApi(path, body); "
+              "if (path.includes('?history=recent') && ++readCount === 1) "
+              "await new Promise(resolve => window.releaseRead = resolve); return data; }; "
+              f"void openSession({json.dumps(c.dir.name)})")
+    page.wait_for("typeof releaseRead === 'function'")
+    for _ in range(c.buffer.maxlen + 1):
+        say(c, "x")
+    read = c.opening_history
+
+    def while_subscribed(recent):
+        # Both deltas reach the listener, but only the first belongs to the new snapshot.
+        say(c, " before")
+        data = read(recent)
+        say(c, " after")
+        return data
+
+    monkeypatch.setattr(c, "opening_history", while_subscribed)
+    page.eval("releaseRead()")
+    try:
+        page.wait_for("view.stream?.readyState === 1 && view.text?.raw?.startsWith('Start ')")
+        say(c, " end")
+        page.wait_for("view.text.raw.endsWith(' end')")
+        assert page.eval("view.text.raw") == "Start " + "x" * (c.buffer.maxlen + 1) + " before after end"
+        assert page.eval("readCount") == 1
+    finally:
+        page.eval("api = readApi")
+
+
 def queue_text(page, text):
     page.eval(f"input.value={json.dumps(text)}; send('queue').then(() => true)")
     page.wait_for("view.waiting.length > 0")
