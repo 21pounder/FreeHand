@@ -77,6 +77,22 @@ def test_project_file_index_refreshes_when_additional_folders_change(tmp_path):
     assert index.list() == ["notes.md"]
 
 
+def test_removing_a_replaced_directory_keeps_the_links_registered_target(tmp_path):
+    workspace, first, second = (tmp_path / name for name in ("workspace", "first", "second"))
+    for path in (workspace, first, second):
+        path.mkdir()
+    for path in (first, second):
+        session.set_additional_directory(workspace, workspace, str(path))
+    first.rmdir()
+    try:
+        first.symlink_to(second, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"cannot create directory symlinks: {exc}")
+    # Removing a stale entry must not also remove the folder it now points to.
+    assert session.set_additional_directory(workspace, workspace, "../first", remove=True) == [second.resolve()]
+    assert session.additional_directories(workspace) == [second.resolve()]
+
+
 def test_terminal_add_dir_and_remove_dir_update_file_completion(tmp_path):
     workspace, reference = tmp_path / "workspace", tmp_path / "reference"
     workspace.mkdir()

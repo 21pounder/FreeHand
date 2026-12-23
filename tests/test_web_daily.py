@@ -240,9 +240,13 @@ def test_add_dir_and_remove_dir_change_the_web_file_picker(daily, client):
     expected = (reference / "extra-notes.md").as_posix()
     daily.wait_for(f"view.popupItems.some(item => item.key === {json.dumps(expected)})")
     assert daily.eval("view.popupItems.some(item => item.key === 'primary-notes.md')")
-    review_screenshots(daily, "additional-folders-file-picker")
     at = daily.eval(f"view.popupItems.findIndex(item => item.key === {json.dumps(expected)})")
-    click(daily, f"#popup button:nth-child({at + 1})")
+    row = f"#popup button:nth-child({at + 1})"
+    assert daily.eval(f"document.querySelector('{row} .k').textContent") == "extra-notes.md"
+    assert daily.eval(f"document.querySelector('{row} .d').textContent") == reference.as_posix()
+    assert daily.eval(f"document.querySelector('{row}').title") == expected
+    review_screenshots(daily, "additional-folders-file-picker")
+    click(daily, row)
     assert daily.eval("input.value") == expected + " "
     daily.eval("input.select()")
     daily.call("Input.insertText", {"text": "/remove-dir ../reference"})

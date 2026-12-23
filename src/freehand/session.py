@@ -336,7 +336,10 @@ def set_additional_directory(project: Path, cwd: Path, raw: str, *, remove: bool
         saved = dict(saved) if isinstance(saved, dict) else {}
         paths = additional_directories(project, data)
         if remove:
-            paths = [p for p in paths if p != path and p != target]
+            # A saved folder may now be a link to another entry. Prefer the exact saved path.
+            entry = path if path in paths else target
+            if entry in paths:
+                paths.remove(entry)
         elif target not in paths:
             paths.append(target)
         key = str(project.resolve())

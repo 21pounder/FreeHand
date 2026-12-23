@@ -4737,7 +4737,8 @@ function showPopup(items, pick) {
     button.type = "button";
     button.setAttribute("role", "option");
     button.setAttribute("aria-selected", String(i === view.popupAt));
-    button.append(el("span", "k", item.key), el("span", "d", item.detail || ""));
+    if (item.label) button.title = item.key;
+    button.append(el("span", "k", item.label || item.key), el("span", "d", item.detail || ""));
     button.addEventListener("mousedown", (event) => { event.preventDefault(); pick(item); });
     popup.append(button);
   });
@@ -4788,7 +4789,13 @@ async function suggest() {
     fileSuggestPending = false;
     if (draft !== draftKey() || document.activeElement !== input
         || input.value.slice(0, input.selectionStart) !== before) return;
-    showPopup(files.map((f) => ({ key: f })), (item) => {
+    const items = files.map((key) => {
+      // External files use absolute paths. Keep the filename visible when the folder is truncated.
+      if (!/^(?:[a-z]:)?\//i.test(key)) return { key };
+      const slash = key.lastIndexOf("/");
+      return { key, label: key.slice(slash + 1), detail: key.slice(0, slash) || "/" };
+    });
+    showPopup(items, (item) => {
       const start = before.length - mention[2].length - 1;
       setInput(input.value.slice(0, start) + item.key + " " + input.value.slice(input.selectionStart),
                start + item.key.length + 1);
