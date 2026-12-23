@@ -3671,6 +3671,10 @@ function pickProject(anchor) {
   add.type = "button";
   add.append(icon("plus"), el("span", "menu-label", "Add a project…"));
   add.addEventListener("click", () => { closeMenus(); addProject(); });
+  const folders = el("button", "project-add");
+  folders.type = "button";
+  folders.append(icon("folder"), el("span", "menu-label", "Additional folders…"));
+  folders.addEventListener("click", () => { closeMenus(); additionalDirectories("manage"); });
   let shown = [], at = -1;
   const pick = (p) => { closeMenus(); openFolder(p.path); };
   const mark = () => list.querySelectorAll("button").forEach((b, i) => {
@@ -3719,6 +3723,7 @@ function pickProject(anchor) {
   const searchable = projects.length > 6;             // a handful is read at a glance; a search would only crowd it
   if (searchable) pop.append(search);
   pop.append(list, add);
+  if (view.cwd) pop.append(folders);
   draw();
   document.body.append(pop);
   const box = anchor.getBoundingClientRect();
@@ -4696,6 +4701,8 @@ const COMMANDS = [
      : toast("there is no session yet"))],
   ["/mcp", "MCP servers", () => openSettings("mcp")],
   ["/skills", "the skills a session here is told about", () => openSettings("skills")],
+  ["/add-dir", "add a folder to @ file completion", (arg) => additionalDirectories("add", arg)],
+  ["/remove-dir", "remove an additional folder from @ file completion", (arg) => additionalDirectories("remove", arg)],
   ["/login", "sign in, or add an API key", () => openSettings("account")],
   ["/settings", "theme, notifications and the rest", () => openSettings("defaults")],
   ["/help", "keys and commands", () => help()],
@@ -4706,7 +4713,7 @@ const COMMANDS = [
 function runCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name);
-  if (found) { found[2](); return "ran"; }
+  if (found) { found[2](text.slice(name.length).trim()); return "ran"; }
   if (view.commands.some((c) => `/${c.name}` === name.toLowerCase())) return "message";
   if (name.slice(1).includes("/") || name === "/") return "message";
   const near = [...COMMANDS.map((c) => c[0]), ...view.commands.map((c) => `/${c.name}`)]
@@ -4773,7 +4780,9 @@ async function suggest() {
   const workdir = view.state?.cwd || view.cwd;
   if (mention && workdir) {
     fileSuggestPending = true;
-    const { files } = await api(`/api/files?cwd=${encodeURIComponent(workdir)}&q=${encodeURIComponent(mention[2])}`)
+    const location = view.session ? `session=${encodeURIComponent(view.session)}`
+      : `cwd=${encodeURIComponent(workdir)}`;
+    const { files } = await api(`/api/files?${location}&q=${encodeURIComponent(mention[2])}`)
       .catch(() => ({ files: [] }));
     if (mine !== fileQuery) return;
     fileSuggestPending = false;
@@ -6688,6 +6697,30 @@ const addProject = guard(async (folder) => {
                     { action: "Add" }));
   if (!picked) return;
   await openFolder((await api("/api/projects", { path: picked })).path);
+});
+const additionalDirectories = guard(async (action, raw = "") => {
+  const project = view.session ? view.state?.project : view.cwd;
+  if (!project) return toast("Open a project to manage additional folders.");
+  const location = view.session ? { session: view.session } : { cwd: project };
+  const query = new URLSearchParams(location);
+  const cwd = view.state?.cwd || view.cwd;
+  let path = raw, remove = action === "remove";
+  if (!path && action !== "add") {
+    const { directories } = await api(`/api/additional-directories?${query}`);
+    const options = directories.map((p) => ({ label: p, detail: "Remove folder", value: p }));
+    if (action === "manage") options.unshift({ label: "Add a folder…", value: "" });
+    if (!options.length) return toast("No additional folders.");
+    path = await choose("Additional folders", "Choose a folder to remove it from @ completion.", options);
+    if (path === null) return;
+    remove = Boolean(path);
+  }
+  if (!path) {
+    path = desktop ? await desktop.pickFolder()
+      : await askText("Add a folder", "Include files from this folder in @ completion.", cwd, { action: "Add" });
+    if (!path) return;
+  }
+  await api("/api/additional-directories", { ...location, path, remove });
+  toast(remove ? "Additional folder removed" : "Additional folder added");
 });
 const removeProject = guard(async (p) => {
   await api("/api/projects", { path: p.path, remove: true });
