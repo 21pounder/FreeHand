@@ -26,6 +26,7 @@ All notable changes to Freehand are recorded here. The format follows
 ### Fixed
 - Recover from rejected images and stale reasoning after context compaction without repeatedly paying for
   the same summary (#904).
+- Use a portable Python runtime in Linux desktop builds so the bundled CLI can start on Debian 12.
 - Prepare the first file snapshot in the background when opening a trusted project. Undo still uses
   the files as they are when you send the message (#998).
 - Limit the first command's wait for a background file snapshot to two seconds. If it times out, the
