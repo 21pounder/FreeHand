@@ -33,6 +33,9 @@ All notable changes to Freehand are recorded here. The format follows
   command proceeds and Freehand warns that file changes from that turn cannot be undone (#998).
 - A synced price is the model maker's own, not that of whichever reseller the catalog lists last, and includes
   the higher rate of long requests where the maker has one.
+- Signing in to GitHub Copilot in the desktop app on macOS and Linux uses the Copilot SDK of your installed
+  `freehand` command when both are the same version, and says what to install or update otherwise. Sign-in errors
+  show on the settings page instead of behind it (#565).
 - Web and desktop timeline jumps now reach the selected message even when images load during the scroll.
 - Linux Desktop uses system libraries for Bash commands and the integrated terminal (#599).
 - The terminal no longer exits without a word on a first start when the terminal is slow to report its background
