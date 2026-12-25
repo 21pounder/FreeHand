@@ -12,6 +12,8 @@ All notable changes to Freehand are recorded here. The format follows
 
 ### Fixed
 - Web and desktop timeline jumps now reach the selected message even when images load during the scroll.
+- The terminal no longer exits without a word on a first start when the terminal is slow to report its background
+  colour; the folder trust prompt and the `--resume` picker follow a light or dark terminal (#990).
 
 ## [0.1.6] - 2026-12-19
 

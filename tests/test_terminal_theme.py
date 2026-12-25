@@ -127,6 +127,8 @@ def test_late_capability_reply_does_not_override_explicit_theme():
     assert keys == changes == []
     monitor.close()
 
+DARK_DIM, LIGHT_DIM = "38;2;156;156;161", "38;2;102;102;107"     # the dim colour of each palette, as sent
+
 
 def configure(tmp_path, theme="auto", api_base="http://127.0.0.1:1"):
     session.save_setting("auth", "none")
@@ -278,7 +280,7 @@ class ColorTerminal(Pty):
             pending = pending[end:][-64:]
 
 
-def test_first_start_waits_until_trust_is_decided_to_query_the_background(tmp_path, isolated_home):
+def test_a_late_background_answer_recolours_the_trust_prompt_and_does_not_cancel_it(tmp_path, isolated_home):
     session.save_setting("auth", "none")
     session.save_setting("api_base", "http://127.0.0.1:1")
     session.save_setting("theme", "auto")
@@ -287,18 +289,46 @@ def test_first_start_waits_until_trust_is_decided_to_query_the_background(tmp_pa
     term = ColorTerminal([], tmp_path, env, notifications=False, answer_background=False)
     try:
         term.wait_for("Do you trust the files in this folder?")
-        assert "\x1b]11;?\x1b\\" not in term.raw
+        wait_until(lambda: len(term.background_queries) == 1)
+        wait_until(lambda: DARK_DIM in term.raw, what="the prompt drawn before the terminal answers")
+        start = len(term.raw)
+        term.send("\x1b]11;rgb:ffff/ffff/ffff\x1b\\")           # a slow terminal: the answer comes with the prompt open
+        wait_until(lambda: LIGHT_DIM in term.raw[start:], what="the trust prompt in the light palette")
+        assert term.proc.poll() is None and session.trust(tmp_path) is None    # read as Escape, it ended the program
+        start = len(term.raw)
         term.send("\x1b[B\r")
         term.wait_for("Ask anything")
         assert session.trust(tmp_path) is False
-        wait_until(lambda: len(term.background_queries) == 1)
-        start = len(term.raw)
-        term.send("\x1b]11;rgb:ffff/ffff/ffff\x1b\\draft survives")
+        term.send("draft survives")
         term.wait_for("draft survives")
-        wait_until(lambda: "38;2;102;102;107" in term.raw[start:], what="light palette after the delayed reply")
+        assert LIGHT_DIM in term.raw[start:] and DARK_DIM not in term.raw[start:]    # the session starts light
         assert "11;rgb:" not in term.text
         term.send("\x15\x04")
         assert term.wait_exit() == 0
+    finally:
+        term.close()
+
+
+@pytest.mark.parametrize("background", ["light", "dark"])
+def test_the_resume_picker_is_drawn_in_the_terminal_colours(tmp_path, isolated_home, background):
+    earlier = configure(tmp_path)
+    (earlier / "messages.json").write_text('[{"time": 1, "text": "Tidy the notes"}]')
+    env = environment(tmp_path, isolated_home, COLORTERM="truecolor", PROMPT_TOOLKIT_COLOR_DEPTH="DEPTH_24_BIT")
+    env.pop("COLORFGBG", None)
+    term = ColorTerminal(["--resume"], tmp_path, env, notifications=False)
+    term.background = background
+    mine, other = (LIGHT_DIM, DARK_DIM) if background == "light" else (DARK_DIM, LIGHT_DIM)
+    try:
+        term.wait_for("Resume a session")
+        wait_until(lambda: mine in term.raw, what=f"the picker in the {background} palette")
+        assert term.background_queries == [background]
+        start = len(term.raw)
+        term.send("\x1b")                                       # Escape still starts a new session
+        term.wait_for("Ask anything")
+        assert mine in term.raw[start:] and other not in term.raw[start:]
+        term.send("\x04")
+        assert term.wait_exit() == 0
+        assert "11;rgb:" not in term.text
     finally:
         term.close()
 
