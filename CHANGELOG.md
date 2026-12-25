@@ -33,6 +33,7 @@ All notable changes to Freehand are recorded here. The format follows
 - A synced price is the model maker's own, not that of whichever reseller the catalog lists last, and includes
   the higher rate of long requests where the maker has one.
 - Web and desktop timeline jumps now reach the selected message even when images load during the scroll.
+- Linux Desktop uses system libraries for Bash commands and the integrated terminal (#599).
 - The terminal no longer exits without a word on a first start when the terminal is slow to report its background
   colour; the folder trust prompt and the `--resume` picker follow a light or dark terminal (#990).
 
