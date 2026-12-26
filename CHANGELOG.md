@@ -7,6 +7,7 @@ All notable changes to Freehand are recorded here. The format follows
 ## [Unreleased]
 
 ### Added
+- Sign in to remote MCP servers with `freehand mcp login NAME`. Freehand renews the sign-in when supported.
 - `freehand -p --json` reports startup errors with an `error_code` and ends interrupted tasks with a result.
 - Desktop Find now searches your messages and final replies by default. Choose **Include agent work** to
   search intermediate updates, commands and output too.
