@@ -1224,7 +1224,7 @@ class Controller:
                 raise ControlError(f"The files could not be restored: {exc}") from None
         if talk and cut is not None:
             with self.lock:
-                self.agent.items = self.agent.items[:cut]
+                self.agent.cut_items(cut)
                 self.agent.save_transcript()
                 self.questions.clear()
                 self.agent.journal("rewind", users=n)
