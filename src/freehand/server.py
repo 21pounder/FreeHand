@@ -82,6 +82,14 @@ KEYS = {name: (f"{spec['label']} API key", spec["provider"], spec["api_key_env"]
         for name, spec in session.SERVICES.items() if spec.get("api_key_env")}
 
 
+def sidebar_limits(value: Any) -> dict[str, int]:
+    """The recent lists cannot show more rows than the first page of the overview."""
+    if not isinstance(value, dict):
+        return {}
+    return {key: n for key, n in value.items() if key in ("conversations", "sessions", "projects")
+            and type(n) is int and 1 <= n <= MAX_LISTED}
+
+
 class ApiError(Exception):
     def __init__(self, status: int, message: str, code: str = "error", **extra: Any) -> None:
         super().__init__(message)
@@ -239,6 +247,21 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
             raise ApiError(409, "The system could not open this file. Check that a suitable application is installed.")
     except (OSError, subprocess.TimeoutExpired):
         raise ApiError(409, "The system could not open this file. Use Download or Copy path instead.") from None
+
+
+def open_settings_file() -> None:
+    path = session.settings_path()
+    # Open even malformed settings for repair. Exclusive creation never overwrites a concurrent save.
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write("{}\n")
+    except FileExistsError:
+        pass
+    except OSError:
+        raise ApiError(409, "Could not create config.json. Check the settings folder permissions.") from None
+    if not path.is_file():
+        raise ApiError(409, "The settings path is not a regular file.")
+    linked_file_action(path.resolve(), "open")
 
 
 def _interactive(s: dict[str, Any]) -> bool:
@@ -515,6 +538,7 @@ class Hub:
                 "connection_names": {cid: profile["name"] for cid, profile in settings.get("connections", {}).items()
                                      if isinstance(profile, dict) and isinstance(profile.get("name"), str)},
                 "projects": projects, "projects_total": total, "pinned": pinned,
+                "sidebar_limits": sidebar_limits(settings.get("web_sidebar_limits")),
                 "trust": session.trust(cwd, project) if cwd else None, "project": project,
                 "efforts": session.model_efforts(fresh), "default_efforts": list(ui.EFFORTS),
                 "theme": settings.get("web_theme") or "dark",
@@ -1283,6 +1307,9 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 raise ApiError(400, str(exc)) from None
             return {"directories": [str(p) for p in directories]}
+        if parts == ["api", "settings", "open"]:
+            open_settings_file()
+            return {"ok": True}
         if parts == ["api", "settings"]:
             key, value = str(data.get("key")), data.get("value")
             if (key not in SETTINGS or value not in SETTINGS[key]
