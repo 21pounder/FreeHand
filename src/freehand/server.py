@@ -35,7 +35,7 @@ import urllib.parse
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, session_search,
                       snapshots, ui, usercommands, workbench)
@@ -108,7 +108,12 @@ DOWNLOAD_MAX = 100_000_000
 TEXT_PREVIEW_MAX = 2_000_000
 
 
-def linked_file(c: Controller, raw: str) -> Path:
+def file_location(path: Path) -> dict[str, str]:
+    return {"path": str(path), "name": path.name,
+            "reveal_label": "Show in Finder" if sys.platform == "darwin" else "Show in folder"}
+
+
+def linked_file(c: Controller, raw: str, *, purpose: Literal["access", "menu", "reveal"] = "access") -> Path:
     """Use the session's actual cwd (also for No project), never the server's launch directory.
 
     Resolve symlinks before checking the same roots and registered Git worktrees used for reply images.
@@ -136,11 +141,17 @@ def linked_file(c: Controller, raw: str) -> Path:
     roots = {workdir, c.dir.resolve(), Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve()}
     try:
         path = Path(raw).expanduser()
+        # Keep only explicitly named locations: an absolute path or a path under the current user's home.
+        own_home = raw.startswith(("~/", "~" + os.sep))
+        location = path if path.is_absolute() and (own_home or not raw.startswith("~")) else None
         path = (path if path.is_absolute() else workdir / path).resolve()
         if (not any(path == r or r in path.parents for r in roots)
                 and not workbench.in_related_worktree(workdir, path)):
-            raise ApiError(404, "This file is outside the session's working directory, its Git worktrees, "
-                           "and the session or temporary directories.")
+            # Never reveal a symlink target or return file metadata for an external menu.
+            if purpose != "reveal" or path != location:
+                extra = {"location": file_location(path)} if purpose == "menu" and path == location else {}
+                raise ApiError(404, "This file is outside the session's working directory, its Git worktrees, "
+                               "and the session or temporary directories.", **extra)
         if not path.is_file():
             raise ApiError(404, "This file no longer exists, or is not a regular file.")
         return path
@@ -151,11 +162,10 @@ def linked_file(c: Controller, raw: str) -> Path:
 def linked_file_info(path: Path) -> dict[str, Any]:
     # The executable bit is not meaningful on Windows; the extension allowlist still applies there.
     can_open = path.suffix.lower() in OPEN_FILES and (os.name == "nt" or not os.access(path, os.X_OK))
-    return {"path": str(path), "name": path.name, "can_open": can_open,
+    return {**file_location(path), "can_open": can_open,
             "can_browse": path.suffix.lower() in HTML_FILES,
             "can_edit": path.suffix.lower() in EDITOR_FILES or path.name in ("Makefile", "Dockerfile"),
-            "can_preview": can_open and sys.platform == "darwin" and path.suffix.lower() in PREVIEW_FILES,
-            "reveal_label": "Show in Finder" if sys.platform == "darwin" else "Show in folder"}
+            "can_preview": can_open and sys.platform == "darwin" and path.suffix.lower() in PREVIEW_FILES}
 
 
 def file_preview(path: Path) -> dict[str, Any]:
@@ -208,7 +218,7 @@ def file_preview(path: Path) -> dict[str, Any]:
 
 def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor: str = "code") -> None:
     info = linked_file_info(path)
-    if action not in ("open", "reveal", "preview", "browser", "editor"):
+    if action not in ("open", "preview", "browser", "editor"):
         raise ApiError(400, "Unknown file action.")
     if action == "open" and not info["can_open"]:
         raise ApiError(415, "This type of file is not opened automatically. Use Show in folder or Download instead.")
@@ -218,6 +228,10 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
         raise ApiError(415, "Open in browser is available for HTML pages.")
     if action == "editor" and (not info["can_edit"] or editor not in ("code", "cursor", "windsurf", "zed")):
         raise ApiError(415, "Choose a supported editor and a text or code file.")
+    run_file_command(path, action, browser_url=browser_url, editor=editor)
+
+
+def run_file_command(path: Path, action: str, *, browser_url: str = "", editor: str = "code") -> None:
     target = browser_url if action == "browser" else str(path)
     if action == "editor":
         apps = {"code": "Visual Studio Code", "cursor": "Cursor", "windsurf": "Windsurf", "zed": "Zed"}
@@ -1100,7 +1114,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, data, kind, {"Cache-Control": "no-store"})
         elif (len(parts) == 4 and parts[:2] == ["api", "sessions"]
               and parts[3] in ("file-info", "file-preview", "download")):
-            path = linked_file(hub.controller(parts[2]), query.get("path", ""))
+            path = linked_file(hub.controller(parts[2]), query.get("path", ""),
+                               purpose="menu" if parts[3] == "file-info" else "access")
             if parts[3] == "file-info":
                 self.json(linked_file_info(path))
             elif parts[3] == "file-preview":
@@ -1361,8 +1376,12 @@ class Handler(BaseHTTPRequestHandler):
         if len(parts) == 4 and parts[:2] == ["api", "sessions"]:
             c, action = hub.controller(parts[2]), parts[3]
             if action == "file-action":
-                path = linked_file(c, data.get("path", ""))
                 action = str(data.get("action", ""))
+                if action == "reveal":
+                    path = linked_file(c, data.get("path", ""), purpose="reveal")
+                    run_file_command(path, "reveal")
+                    return {"ok": True}
+                path = linked_file(c, data.get("path", ""))
                 url = hub.html_previews.url(path) if action == "browser" and path.suffix.lower() in HTML_FILES else ""
                 linked_file_action(path, action, browser_url=url, editor=str(data.get("editor", "code")))
                 return {"ok": True}
