@@ -24,6 +24,8 @@ import os
 import queue
 import re
 import secrets
+import select
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,8 +37,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 
-from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, snapshots, ui,
-                      usercommands, workbench)
+from freehand import (__version__, attachments, connections, export, mcp, modelicons, session, session_search,
+                      snapshots, ui, usercommands, workbench)
 from freehand.control import IMAGES_MAX, ControlError, Controller, history
 from freehand.html_preview import HTML_FILES, HTMLPreviews
 from freehand.runtime import auth, osutil, providers
@@ -252,6 +254,7 @@ class Hub:
         self.tickets: dict[str, tuple[str, float]] = {}
         self.controllers: dict[str, Controller] = {}
         self.sidebar_index = session.SidebarIndex()
+        self.search_index = session_search.Index(lambda: self.listed_sessions(_interactive))
         self.lock = threading.Lock()
         self._signin_lock = threading.Lock()
         self.signin: dict[str, Any] = {}             # the ChatGPT sign-in under way, if any: its address, how it ended
@@ -415,35 +418,22 @@ class Hub:
         session._atomic_write_json(path, data)
         c.emit({"type": "flags", "state": c.state()})       # the other tabs
 
-    def search(self, q: str, limit: int = 40, found: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
-        """The sessions whose name, project or conversation (the person's messages and the replies) has *q* in it,
-        newest first, with the line it is in: the sidebar's search, which otherwise only sees the names it lists.
-        Archived sessions are found too, and say so."""
+    def search(self, q: str, limit: int = 40, *,
+               snapshot: session_search.Snapshot | None = None) -> list[dict[str, Any]]:
+        """Newest first, including archived sessions. Only show an excerpt for body-only matches."""
         needle = q.strip().lower()
         if not needle:
             return []
-        hits: list[dict[str, Any]] = []
-        for s in self.listed_sessions(_interactive) if found is None else found:
-            if not (s.get("interactive") and s.get("cwd")):
-                continue
-            title = s.get("title") or ""
-            line = ""
+        found, lines = snapshot if snapshot is not None else self.search_index.lookup(needle, limit)
+        hits = []
+        for s in found:
             folder = session.project_path(s)
             project = Path(folder).name if folder else "No project"
-            if needle not in title.lower() and needle not in project.lower():
-                d = session.sessions_dir() / s["id"]
-                try:
-                    raw = (d / "log" / "journal.jsonl").read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    continue
-                if needle not in raw.lower():                   # most sessions are passed over without parsing
-                    continue
-                said = (e.get("text") or "" for e in export.timeline(d) if e["kind"] in ("user", "assistant"))
-                line = next((ln.strip() for text in said for ln in text.splitlines() if needle in ln.lower()), "")
+            line = ""
+            if needle not in (s.get("title") or "").lower() and needle not in project.lower():
+                line = lines.get(s["id"], "")
                 if not line:
-                    continue                                    # only in commands or their output
-                at = line.lower().index(needle)
-                line = ("…" if at > 40 else "") + line[max(0, at - 40):at + 80]
+                    continue
             hits.append({**self.row(s), "line": line})
             if len(hits) >= limit:
                 break
@@ -1026,9 +1016,15 @@ class Handler(BaseHTTPRequestHandler):
             self.json(hub.settings(hub.location(query)))
         elif parts == ["api", "search"]:
             q = str(query.get("q") or "")[:200]
-            found = hub.listed_sessions(_interactive) if q.strip() else []
-            self.json({"hits": hub.search(q, found=found),
-                       "projects": hub.found_projects(q, hub.location(query), found)})
+
+            def disconnected() -> bool:
+                # A superseded fetch may already have gone away while the shared index was warming up.
+                readable, _, _ = select.select([self.connection], [], [], 0)
+                return bool(readable) and not self.connection.recv(1, socket.MSG_PEEK)
+
+            snapshot = hub.search_index.lookup(q.strip().lower(), cancelled=disconnected) if q.strip() else ([], {})
+            self.json({"hits": hub.search(q, snapshot=snapshot),
+                       "projects": hub.found_projects(q, hub.location(query), snapshot[0])})
         elif parts == ["api", "files"]:
             cwd, project = hub.file_search_location(query)
             self.json({"files": hub.files(cwd, query.get("q", ""), project) if cwd else []})
@@ -1430,11 +1426,14 @@ def make_server(cwd: Path, port: int = 0) -> tuple[ThreadingHTTPServer, Hub]:
     httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     close = httpd.server_close
+    hub.search_index.warm()
 
     def close_workbench() -> None:
         for controller in list(hub.controllers.values()):
             controller.closed = True
             controller.suggestions.cancel()
+        if hub.search_index.worker:
+            hub.search_index.worker.join()
         hub.workbench.close()
         hub.html_previews.close()
         close()
