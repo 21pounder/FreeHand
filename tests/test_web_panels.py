@@ -129,6 +129,20 @@ def test_the_composer_names_a_model_as_people_say_it(name, label):
     assert model_label(name) == label
 
 
+@pytest.mark.parametrize("split", [False, True])
+def test_diff_keeps_lines_that_look_like_file_headers_inside_a_hunk(split):
+    patch = ("diff --git a/query.sql b/query.sql\n--- a/query.sql\n+++ b/query.sql\n@@ -1,3 +1,3 @@\n"
+             "--- All users\n-SELECT id\n+++ count\n+SELECT count(*)\n FROM users;\n"
+             "diff --git a/Demo.java b/Demo.java\n--- a/Demo.java\n+++ b/Demo.java\n@@ -1,2 +1 @@\n"
+             "-// All users\n class Demo {}\n")
+    html = run(f"diffHtml({json.dumps(patch)}, {json.dumps(split)})", "md.js")
+    assert html.count('class="d-del"') == 3
+    assert html.count('class="d-add"') == 2
+    assert "-- All users" in html and "++ count" in html and "// All users" in html
+    assert 'data-line="0"' not in html
+    assert html.count('data-line="2"') == 2
+
+
 def test_diff_lines_carry_their_numbers_and_file_for_a_review_comment_and_are_coloured():
     patch = ("diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -3,2 +3,3 @@\n"
              " keep = 1\n-old = 2\n+new = 2  # changed\n+added = 3\n")
