@@ -717,7 +717,7 @@
           for (const f of data.files) {
             const check = el("input"); check.type = "checkbox"; check.setAttribute("aria-label", `Select ${f.path}`);
             check.addEventListener("change", () => {
-              if (check.checked) chosen.add(f.path); else chosen.delete(f.path);
+              if (check.checked) chosen.add(f); else chosen.delete(f);
               selection.hidden = !chosen.size;
             });
             const name = button("", () => show(f, false), "file-name");
@@ -747,14 +747,20 @@
           message.input.placeholder = "Commit message";
           message.input.value = commitDrafts.get(data.root) || "";
           message.input.addEventListener("input", () => commitDrafts.set(data.root, message.input.value));
-          const selectedPaths = () => {
+          const selectedPaths = (action) => {
             if (!chosen.size) throw new Error("Select files first.");
-            return [...chosen];
+            const paths = [];
+            for (const file of chosen) {
+              // Restoring just the destination leaves the old path's deletion staged.
+              if (action === "unstage" && file.index === "R") paths.push(file.from);
+              paths.push(file.path);
+            }
+            return paths;
           };
-          selection.append(button("Stage selected", () => op("stage", { paths: selectedPaths() })),
-            button("Unstage", () => op("unstage", { paths: selectedPaths() })),
+          selection.append(button("Stage selected", () => op("stage", { paths: selectedPaths("stage") })),
+            button("Unstage", () => op("unstage", { paths: selectedPaths("unstage") })),
             button("Discard unstaged…", async () => {
-              const paths = selectedPaths();
+              const paths = selectedPaths("discard");
               if (await danger("Discard unstaged changes?", paths.join("\n"), "Discard"))
                 await op("discard", { paths, confirm: true });
             }, "danger"));
