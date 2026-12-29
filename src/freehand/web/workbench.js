@@ -1979,6 +1979,8 @@
       };
       // SDK startup can take time on first use; keep polling until the device code is ready.
       const signIn = async (then, service = "chatgpt", agreed = false) => {
+        // The action may be at the bottom of a scrolled page. Reveal each new message without moving focus.
+        const reveal = (node) => { if (active(node)) node.scrollIntoView({ block: "nearest" }); };
         let signin;
         const version = ++signInVersion;
         const current = () => version === signInVersion && active(body);
@@ -1991,6 +1993,7 @@
           notice.append(text(error.message, "wb-error"));
           notice.setAttribute("role", "alert");
           body.prepend(notice);
+          reveal(notice);
           return;
         }
         if (!current()) return;
@@ -2017,6 +2020,7 @@
         const notice = el("div", "card signin-notice", tr("Starting sign-in…"));
         notice.setAttribute("role", "status");
         body.prepend(notice);
+        reveal(notice);
         try {
           for (let i = 0; i < 400 && current(); i++) {
             if (signin?.error) throw new Error(signin.error);
@@ -2028,6 +2032,7 @@
               notice.replaceChildren(text(signin.code
                 ? tr("Enter code $1 on GitHub.", signin.code)
                 : tr("Finish signing in in your browser.")), link);
+              reveal(notice);
             }
             if (signin?.done) { await then(); notice.remove(); return; }
             await new Promise((r) => setTimeout(r, 1500));
@@ -2044,6 +2049,7 @@
         } catch (error) {
           if (current()) notice.replaceChildren(text(error.message, "wb-error"));
           notice.setAttribute("role", "alert");
+          reveal(notice);
         }
       };
       draw();
