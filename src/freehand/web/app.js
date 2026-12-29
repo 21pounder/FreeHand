@@ -3125,7 +3125,6 @@ function questionPage(q, index, draft) {
   const body = el("fieldset", "question-body"), options = q.options || [];
   const custom = el("input", "custom-answer");
   body.append(el("legend", "sr raw", q.title));
-  if (options.length >= 4) body.classList.add(options.length === 4 ? "four" : "many");
   const radios = options.map((text, i) => {
     const label = el("label", "answer-choice raw"), radio = el("input", "sr");
     radio.type = "radio";
@@ -3179,22 +3178,26 @@ function questionForm() {
     button.onclick = () => move(step);
   }
   pager.append(position, prev, next);
-  header.append(kicker, pager, toggle);
   const note = el("span", "question-label"), skip = el("button", "quiet");
   const submit = el("button", "btn ink"), advance = el("span", "", "Next"), sendLabel = el("span");
   advance.append(icon("chev"));
   submit.append(advance, sendLabel);
   skip.type = "button";
   submit.type = "submit";
-  bar.append(note, skip, submit);
+  header.append(kicker, pager, note, toggle);
+  bar.append(skip, submit);
   form.append(header, title, bar);
   let pages, current, open = !matchMedia("(max-width: 600px)").matches;
+  function range(group) {
+    const start = pages.indexOf(group.pages[0]) + 1;
+    return `${start}–${start + group.pages.length - 1}`;
+  }
   function update() {
     const group = current.group, index = pages.indexOf(current), last = current === group.pages.at(-1);
     const many = group.pages.length > 1, separate = groups.size > 1;
     form.dataset.id = group.id;
     form.classList.toggle("collapsed", !open);
-    bar.hidden = pager.hidden = kicker.hidden = title.hidden = !open;
+    bar.hidden = note.hidden = kicker.hidden = title.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
     toggle.title = open ? "Hide question" : current.title;
     toggle.setAttribute("aria-label", open ? "Hide question" : "Show question");
@@ -3212,13 +3215,22 @@ function questionForm() {
     advance.hidden = last;
     sendLabel.hidden = !last;
     submit.disabled = group.sending || !(last ? group.pages.every((p) => p.read()) : current.read());
-    if (separate && many) {
-      const start = pages.indexOf(group.pages[0]) + 1;
-      const range = `${start}–${start + group.pages.length - 1}`;
-      note.textContent = group.wait ? `Waiting for answers ${range}` : `Questions ${range}`;
-    } else if (group.wait) note.textContent = "Waiting for your answer.";
-    else if (many || separate) note.textContent = "";
-    else note.textContent = view.state?.busy ? "Still working. Answer when you can." : "Answer to continue from here.";
+    // The person can be editing a different group from the one holding up the turn.
+    const waiting = pages.find((p) => p.group.wait)?.group;
+    if (group.wait) {
+      note.textContent = separate && many ? `Waiting for answers ${range(group)}` : "Waiting for your answer.";
+    } else {
+      const prefix = separate && many ? [`Questions ${range(group)}`, " · "] : [];
+      if (!waiting) {
+        const status = view.state?.busy ? "Still working. Answer when you can." : "Answer to continue from here.";
+        note.replaceChildren(...prefix, status);
+      } else if (waiting.pages.length > 1) {
+        note.replaceChildren(...prefix, `Waiting for answers ${range(waiting)}`);
+      } else {
+        const number = pages.indexOf(waiting.pages[0]) + 1;
+        note.replaceChildren(...prefix, "Waiting for your answer", ` (${number} / ${pages.length})`);
+      }
+    }
   }
   function move(step) {
     const target = pages[pages.indexOf(current) + step];
