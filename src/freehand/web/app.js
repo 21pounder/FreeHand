@@ -90,7 +90,7 @@ const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const view = {
   cwd: undefined, overview: null, session: null, state: null, stream: null, text: null, tool: null,
   group: null, working: null, pendingRender: false, paced: new Set(), waiting: [], images: [], turnStart: 0,
-  label: "", workDescription: "", filter: "",
+  phase: "Thinking", filter: "",
   editing: null, popupItems: [], popupAt: 0, popupPick: null, drawer: null,
   userMessages: new Set(), sending: false, diag: [], sent: [], files: [], commands: [], sidebar: null,
   asks: new Map(),                 // what each request that did not wait asked, by its id: see lateReply
@@ -962,18 +962,16 @@ function waitingForAnswer() {
   return Boolean(view.state?.questions?.some((q) => q.wait));
 }
 
-function liveDescription() {
-  if (waitingForAnswer()) return "Waiting for your answer";
-  return toolDescription(view.tool?.args) || view.workDescription;
-}
-
-// What the model says it is doing is shown as written; the app's own words follow the interface language.
+// Tool descriptions are the model's words, not interface labels. Only a running step owns the line.
 function liveIsModelText() {
-  return Boolean(liveDescription() && !view.state?.stopping && !waitingForAnswer());
+  return Boolean(!view.state?.stopping && !waitingForAnswer() && toolDescription(view.tool?.args));
 }
 
 function liveLabel() {
-  return view.state?.stopping ? "Stopping…" : liveDescription() || "Working";
+  if (view.state?.stopping) return "Stopping…";
+  if (waitingForAnswer()) return "Waiting for your answer";
+  if (view.tool) return toolDescription(view.tool.args) || "Working";
+  return view.phase;
 }
 
 function addTool(name, args) {
@@ -1160,7 +1158,7 @@ function foldRun(nodes, took, live = false) {
   const lastOf = (selector) => all.reduce((at, node, i) => (node.matches(selector) ? i : at), -1);
   const work = lastOf(WORK);
   const answer = lastOf(".say:not(.think)");
-  const inside = live ? all.filter((n) => n.matches(WORK))
+  const inside = live ? all.filter((n) => n.matches(WORK) || n.parentNode === box?.lastChild)
     : work < 0 ? [] : all.slice(0, answer > work ? answer : work + 1)
       .filter((n) => !n.matches(".note:not(.viewed):not(.logline)"));
   if (!live && !inside.length) { box?.remove(); return; }   // a reply and nothing else
@@ -1170,7 +1168,7 @@ function foldRun(nodes, took, live = false) {
   }
   // While the model works, its line stays at the foot of the turn, and what the model says goes in above it as it
   // comes (add). The line used to move below each thing said once a command followed it: a sentence came in under
-  // "Working" and a moment later jumped above it. Once the turn is over the line heads it, over its answer.
+  // the live status and a moment later jumped above it. Once the turn is over the line heads it, over its answer.
   const first = nodes.find((n) => n !== box);
   if (live) { if (!box.isConnected || box.nextElementSibling) log.append(box); }
   else if (first && first !== box) first.before(box);
@@ -1209,6 +1207,25 @@ function foldLive() {
   const stick = nearBottom();
   foldRun(nodes, 0, true);
   if (stick) toBottom();
+}
+
+// A manual retry continues the same turn without another user message. Restore the folds that turn_end
+// closed, keeping the stretches before a follow-up or an answer to a question in the past.
+function resumeTurn() {
+  const root = view.replayRoot || log;
+  root.querySelector(".receipt .again")?.closest(".receipt").remove();
+  let latest = true;
+  for (let n = root.lastElementChild; n; n = n.previousElementSibling) {
+    if (n.matches(".turn")) n.classList.add(latest ? "live" : "part");
+    if (!n.matches(".you")) continue;
+    if (!n.matches(".queued") && !n.dataset.asked) break;
+    latest = false;
+  }
+  view.phase = "Retrying…";
+  if (view.replaying) return;
+  if (view.state && !view.state.busy) setState({ ...view.state, busy: true, stopping: false });
+  foldLive();
+  announce(freehandI18n.translate("Retrying…"));
 }
 
 // A message sent while the model worked comes in: the stretch before it is over, though the turn is not (part). It
@@ -1394,7 +1411,8 @@ function setWorking(on) {
 function tick() {
   const titles = log.querySelectorAll(".turn.live > summary > .shimmer");
   const title = titles[titles.length - 1];
-  if (title && title.dataset.label !== liveLabel()) {
+  if (title && (title.dataset.label !== liveLabel() ||
+      title.classList.contains("model-status") !== liveIsModelText())) {
     title.dataset.label = liveLabel();
     title.classList.toggle("model-status", liveIsModelText());
     title.textContent = liveLabel();
@@ -1409,7 +1427,7 @@ function tick() {
   }
 }
 setInterval(tick, 1000);
-const working = (label) => { view.label = label; tick(); };
+const working = (phase) => { view.phase = phase; tick(); };
 
 const ENDINGS = {
   interrupted: "Stopped",
@@ -2016,7 +2034,10 @@ function showEvent(ev) {
     case "idle":
       setState(ev.state);
       if (!ev.state?.retry) clearRetry();
-      if (ev.state?.retry && atWork(ev.state)) retryState(ev.state.retry);
+      if (ev.state?.retry && atWork(ev.state)) {
+        retryState(ev.state.retry);
+        working("Retrying…");
+      }
       if (ev.state?.transport_notice && atWork(ev.state)) transportNotice(ev.state.transport_notice);
       if (ev.type === "idle") { pollOverview(true); refreshChanged(); }
       if (ev.problem) notice(ev.problem);           // a model chosen mid-turn that could not be set
@@ -2030,7 +2051,7 @@ function showEvent(ev) {
       if (!view.replaying) removeWaiting(ev);
       if (view.sentPics && !ev.queued && !ev.pics) { ev = { ...ev, pics: view.sentPics }; view.sentPics = null; }
       if (ev.queued) foldPart(); else foldTurn(before);
-      view.workDescription = "";
+      view.phase = "Thinking";
       if (!ev.queued && !view.replaying && view.state && !view.state.busy) {   // sent from another tab
         view.turnStart = Date.now();
         setState({ ...view.state, busy: true, stopping: false });
@@ -2098,10 +2119,7 @@ function showEvent(ev) {
       break;
     }
     case "turn_resume":
-      (view.replayRoot || log).querySelector(".receipt .again")?.closest(".receipt").remove();
-      if (!view.replaying && view.state && !view.state.busy) {
-        setState({ ...view.state, busy: true, stopping: false });
-      }
+      resumeTurn();
       break;
     case "model_call":
       view.replyTurn = ev.turn;
@@ -2110,7 +2128,8 @@ function showEvent(ev) {
       // the message is on disk by now (the request is being made), so the sidebar can list and order it
       if (view.relist) { view.relist = false; pollOverview(true); }
       closeBlocks();
-      working("thinking");
+      // Starting the request is not the same as hearing back from the model.
+      if (view.phase !== "Retrying…") working("Thinking");
       break;
     case "text":
       if (!view.text) {
@@ -2122,14 +2141,17 @@ function showEvent(ev) {
         if (!view.replaying && !ev.buffered) freshly(node);
       }
       feed(view.text, ev.delta, ev.buffered);
-      working("writing");
+      working("Writing");
       break;
     case "assistant":
+      view.phase = "Thinking";
       closeBlocks();
       endGroup();
       add(sayNode(ev.text, ev.cut ? "say cut" : "say", ev.turn));
       break;
     case "reasoning":
+      if (view.phase !== "Thinking") working("Thinking");
+      break;
     case "thought":
       // Work is described by tool titles; keep reasoning in session data, not in the conversation UI.
       break;
@@ -2145,9 +2167,7 @@ function showEvent(ev) {
       view.callNodes = new Set();
       closeBlocks();
       view.tool = addTool(ev.name, ev.args);
-      // Fast commands finish before the next status tick; keep their purpose through the following model call.
-      view.workDescription = toolDescription(ev.args) || view.workDescription;
-      working(toolDescription(ev.args) || "working");
+      working("Thinking");
       // The model edits its context with a command like any other, and the edit is only known once the command
       // has ended. A command that names the transcript is the best sign of one under way; if it was only a look,
       // the line goes away again.
@@ -2172,13 +2192,13 @@ function showEvent(ev) {
       else if (view.tool) endTool(view.tool, ev);
       view.tool = null;
       if (reply && atWork(view.state)) ensureLive();   // the turn goes on under the answer
-      working("thinking");
+      working("Thinking");
       if (!view.replaying) refreshChangedSoon();      // workspace overview follows files changed by commands
       break;
     }
     case "tool":
       closeBlocks();
-      view.workDescription = toolDescription(ev.args) || view.workDescription;
+      view.phase = "Thinking";
       {
         const tool = addTool(ev.name, ev.args);
         noteAsked(tool, ev);
@@ -2254,14 +2274,15 @@ function showEvent(ev) {
     case "retry":
       rollbackCall();
       retryState(ev);
-      working("thinking");
+      working("Retrying…");
       break;
     case "retry_end":
+      working("Thinking");
       break;
     case "transport_fallback":
       rollbackCall();
       transportNotice(ev);
-      working("thinking");
+      working("Thinking");
       break;
     case "turn_end": {
       if (ev.state && !view.replaying) setState(ev.state);
@@ -2288,7 +2309,7 @@ function showEvent(ev) {
       if (!view.replaying) syncOutbox();
       settle(foldTurn);
       if (ev.snapshot_warning) add(el("div", "note", ev.snapshot_warning));
-      view.workDescription = "";
+      view.phase = "Thinking";
       const text = good ? "" : ev.summary || ENDINGS[ev.status] || "The turn failed.";
       if (text) {
         const failed = ev.status !== "interrupted";
@@ -2384,7 +2405,8 @@ function withLinks(node, text) {
 function replay(history, busy, root) {
   if (root !== log) {
     Object.assign(view, { retry: null, callNodes: new Set(), text: null, tool: null, group: null, editing: null,
-      workDescription: "", paced: new Set(), userMessages: new Set(), sent: [], clock: 0, asks: new Map() });
+      phase: "Thinking", paced: new Set(), userMessages: new Set(), sent: [], clock: 0,
+      asks: new Map() });
   }
   view.replayRoot = root;
   view.replaying = true;
@@ -2492,7 +2514,7 @@ function appendHistory(history, busy) {
     endTool(view.tool, result);
     view.tool.box.open ||= open;
     view.tool = null;
-    view.workDescription = toolDescription(result.args) || view.workDescription;
+    view.phase = "Thinking";
     if (result.at) view.clock = result.at * 1000;
   }
   replay(history.slice(previous.length), busy, log);
@@ -4661,8 +4683,8 @@ function clearSession(loading = false, going = null) {
   clearTimeout(view.retryTimer);
   clearTimeout(view.retrySettle);
   Object.assign(view, { retry: null, callNodes: new Set(), session: null, stream: null, replayed: null,
-    text: null, tool: null, group: null, waiting: [],
-                       userMessages: new Set(), sent: [], workDescription: "", asks: new Map() });
+    text: null, tool: null, group: null, waiting: [], userMessages: new Set(), sent: [], phase: "Thinking",
+    asks: new Map() });
   bringDraft();
   setWorking(false);
   closeDrawer();
@@ -4712,6 +4734,10 @@ function restoreFollowups(events, opened = false) {
 function drawOpening(data, opened = false) {
   setState(null);
   drawHistory(data.history, atWork(data.state), data.older, data.previews);
+  // The journal records a manual retry but not its first response event.
+  if (data.state?.busy && data.state.resuming != null) {
+    view.phase = data.state.resuming ? "Retrying…" : "Thinking";
+  }
   setState(data.state);
   if (data.returned?.length) restoreFollowups(data.returned, opened);
   view.replyTurn = data.said_turn;
@@ -6831,11 +6857,14 @@ const tryAgain = guard(async (turn, button) => {
   if (atWork(view.state)) { toast("this waits until the model is done"); return; }
   const load = sessionLoad;
   button.disabled = true;
+  button.textContent = "Retrying…";
   try {
     await api(at("resume"), { turn });
     if (load === sessionLoad) input.focus();
-  } finally {
+  } catch (error) {
     button.disabled = false;
+    button.textContent = "Try again";
+    throw error;
   }
 }, true);
 
