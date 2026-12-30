@@ -2738,6 +2738,17 @@ function previewFile(sid, path) {
     if (view.session === sid && view.drawer === "files" && activeFile === tab) drawFilePreview();
   });
 }
+
+function resolveMarkdownLinks(body, path) {
+  // The server URL-decodes the link, but the document's folder is already a filesystem path.
+  const folder = path.slice(0, pathKey(path).lastIndexOf("/") + 1).replaceAll("%", "%25");
+  for (const button of body.querySelectorAll(".file-link [data-file]")) {
+    const href = button.dataset.file;
+    if (/^(?:[a-z][a-z0-9+.-]*:|[/\\~])/i.test(href)) continue;
+    button.dataset.file = joinPath(folder, href);
+  }
+}
+
 function drawFilePreview() {
   const tab = activeFile;
   if (!tab || tab.sid !== view.session) return;
@@ -2892,6 +2903,7 @@ function drawFilePreview() {
       const body = el("div", md && !tab.source ? "say preview-markdown" : "preview-source");
       if (md && !tab.source) {
         body.innerHTML = markdown(tab.data.text);
+        resolveMarkdownLinks(body, fullPath);
         bindMarkdown(body);
       } else body.innerHTML = codeBlock(tab.data.text, tab.data.name.split(".").pop());
       panel.append(el("p", "lede", `Read only · ${fileSize(tab.data.size)}`), body);
