@@ -2230,3 +2230,102 @@ def test_cache_pressure_during_a_request_does_not_replace_its_controller(client,
     assert results[0][0] == 200
     hub.create(None)
     wait_until(lambda: reading.closed, what="release after the handler returns")
+
+
+def test_desktop_update_rechecks_work_and_rejects_new_turns_after_shutdown(client, monkeypatch):
+    hub = client.hub
+    stopped = []
+    hub.on_shutdown = lambda: stopped.append(True)
+
+    def ticket():
+        return client.request("/api/ping?update=1")[1]["update_ticket"]
+
+    def stop(value):
+        return client.request("/api/shutdown", {"update_ticket": value})[0]
+
+    first = ticket()
+    assert first
+    with hub.using_service():
+        assert ticket() is None
+        assert stop(first) == 409
+    assert stop(first) == 409  # the short task has already finished
+    current = ticket()
+    with monkeypatch.context() as patch:
+        patch.setattr(hub.workbench, "terminals_running", lambda: True)
+        assert stop(current) == 409
+        assert client.request("/api/ping?update=1")[1]["update_blocked"] == "terminal"
+    assert ticket() == current  # No new work. A previous veto does not consume the ticket.
+    assert client.request("/api/workbench/state", {"changes": {}})[0] == 200
+    assert not stopped and stop(current) == 200
+    assert client.request("/api/sessions", {"no_project": True})[0] == 409
+    assert stop(current) == 409 and stopped == [True]
+
+
+def test_update_blocks_queued_work_but_not_browser_subscriptions_or_external_agents(client):
+    sid = client.request("/api/sessions", {"no_project": True})[1]["id"]
+    c = client.hub.controller(sid)
+    c.queued.append("waiting")
+    assert client.hub.update_status() == (None, "work")
+    c.queued.clear()
+    ticket, _ = client.hub.update_status()
+    assert ticket
+    client.events(sid, [])
+    c.elsewhere = True
+    assert client.hub.update_status() == (ticket, "")
+    c.busy = True
+    assert client.hub.update_status() == (None, "work")
+    c.busy = False
+
+
+def test_update_distinguishes_finished_work_from_a_pending_reply(client, monkeypatch):
+    # The client can receive the entire response before the handler returns from writing it.
+    hub = client.hub
+    sent = threading.Event()
+    release = threading.Event()
+    stopped = threading.Event()
+    hub.on_shutdown = stopped.set
+    respond = server.Handler.json
+
+    def slow_return(handler, *args, **kwargs):
+        respond(handler, *args, **kwargs)
+        if handler.path == "/api/sessions":
+            sent.set()
+            release.wait(10)
+
+    monkeypatch.setattr(server.Handler, "json", slow_return)
+    try:
+        assert client.request("/api/sessions", {"no_project": True})[0] == 200
+        assert sent.wait(5)
+        ticket = hub.update_status()[0]
+        assert ticket
+        # An unresponsive writer must not be cut off just because a ticket was issued.
+        assert client.request("/api/shutdown", {"update_ticket": ticket})[0] == 409
+        assert not stopped.is_set()
+    finally:
+        release.set()
+    assert client.request("/api/shutdown", {"update_ticket": ticket})[0] == 200
+    assert stopped.is_set()
+
+
+@pytest.mark.parametrize("new_work", [False, True])
+def test_update_rechecks_activity_when_the_last_reply_drains(client, monkeypatch, new_work):
+    hub = client.hub
+    ticket = hub.update_status()[0]
+    waiting = threading.Event()
+    wait = hub.update_lock.wait
+    result = []
+
+    def signal_wait(timeout):
+        waiting.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(hub.update_lock, "wait", signal_wait)
+    with hub.pending_reply():
+        shutdown = threading.Thread(target=lambda: result.append(hub.update_status(stop=ticket)))
+        shutdown.start()
+        assert waiting.wait(5)
+        if new_work:
+            with hub.using_service():  # A short turn can finish before the last writer returns.
+                pass
+    shutdown.join(5)
+    assert result == [(None, "work") if new_work else (ticket, "")]
