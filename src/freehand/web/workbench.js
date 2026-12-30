@@ -656,7 +656,7 @@
       body.replaceChildren(bar, search, tree);
       await load();
     },
-    async git(body, sid) {
+    async git(body, sid, { keepTab = false } = {}) {
       const data = await request("git", {}, sid);
       if (!active(body)) return;
       if (data.repo === false) {                      // nothing went wrong and nothing would change on a second try
@@ -665,8 +665,8 @@
         return;
       }
       const content = el("div", "git-content"), tabs = el("div", "wb-tabs git-tabs");
-      const refresh = () => open("git");
       const op = async (action, extra = {}) => {
+        const tab = tabs.querySelector(".on");
         const result = await post("git", { action, ...extra }, sid);
         // Clear only the message that was committed, before the refreshed panel reads the draft.
         if (action === "commit" && commitDrafts.get(data.root) === extra.message) setCommitDraft(data.root, "");
@@ -674,7 +674,11 @@
         if (result.path) {
           await addProject(result.path);
           toast("Worktree created. New conversations here have an isolated working folder.");
-        } else await refresh();
+        } else if (sid === view.session && active(body)) {
+          // A tab chosen while Git worked stays open, and shows the result too.
+          if (tab?.classList.contains("on")) await open("git");
+          else await panels.git(body, sid, { keepTab: true });
+        }
       };
       const remote = async (action) => {
         const where = action === "push" && data.push_to ? ` Push goes to ${data.push_to}.` : "";
@@ -708,6 +712,7 @@
       more.setAttribute("aria-haspopup", "menu");
       const heading = row(summary, more);
       heading.classList.add("git-heading");
+      const shown = keepTab && body.querySelector(".git-tabs .on")?.dataset.name || "Changes";
       body.replaceChildren(heading, tabs, content);
       let patchRequest = 0;
       const views = {
@@ -867,7 +872,7 @@
         });
         tab.dataset.name = name; tabs.append(tab);
       }
-      tabs.firstChild.classList.add("on"); views.Changes();
+      tabs.querySelector(`[data-name=${shown}]`).classList.add("on"); views[shown]();
     },
     async preview(body, sid) {
       const saved = recall("freehand.previewURLs", {});
