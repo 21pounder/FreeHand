@@ -870,6 +870,52 @@ def test_withdrawal_during_navigation_restores_the_original_conversation_draft(p
         page.eval("api=originalWithdrawalApi")
 
 
+@pytest.mark.parametrize("literal, switch", [(" /new", False), (" /model", False), (" /new", True)])
+@pytest.mark.parametrize("recall", [False, True], ids=["direct", "history"])
+def test_failed_literal_slash_message_retries_as_text(page, literal, switch, recall):
+    # Session messages come before browser history, where the failed attempt is stored.
+    first = timeline.long_session(0 if recall else 1)
+    other = timeline.long_session(2) if switch else None
+    page.eval(f"openSession('{first}').then(() => true)")
+    page.eval("window.originalApi = api; window.requests = []; api = async (path, body) => { "
+              "if (!path.endsWith('/message')) return originalApi(path, body); requests.push(body.text); "
+              "if (requests.length === 1) await new Promise((ok, fail) => window.rejectSend = fail); "
+              "return {result:'sent'}; }")
+    page.eval(f"setInput({json.dumps(literal)}); grow(); input.focus()")
+    ui.key(page, "Enter")
+    page.wait_for("Boolean(window.rejectSend)")
+    if switch:
+        page.eval(f"openSession('{other}').then(() => true)")
+    page.eval("rejectSend(Error('Not sent'))")
+    page.wait_for("!view.sending")
+    if switch:
+        assert page.eval("input.value") == ""
+        page.eval(f"openSession('{first}').then(() => true)")
+    assert page.eval("input.value") == literal
+    page.eval("input.focus()")
+    if recall:
+        page.eval("input.setSelectionRange(0, 0)")
+        ui.key(page, "ArrowUp")
+        assert page.eval("backlog.at") == 0
+        assert page.eval("input.value") == literal
+    ui.key(page, "Enter")
+    page.wait_for("requests.length === 2")
+    assert page.eval("requests") == [literal.strip()] * 2
+    assert page.eval("view.session") == first
+
+
+def test_a_message_sent_with_outer_spaces_appears_once_in_the_input_history(page):
+    page.eval(f"openSession('{timeline.long_session(1)}').then(() => true)")
+    page.eval("window.originalApi = api; api = async (path, body) => path.endsWith('/message') "
+              "? {result: 'sent'} : originalApi(path, body)")
+    page.eval("setInput(' hello '); grow(); input.focus()")
+    ui.key(page, "Enter")
+    page.wait_for("!view.sending && input.value === ''")
+    page.eval("view.sent.push('hello')")                # as the service echoes it
+    assert page.eval("(() => { const browse = {list: []}; appendSent(browse, view.sent); "
+                     "return browse.list.filter(t => t.trim() === 'hello'); })()") == ["hello"]
+
+
 @pytest.mark.parametrize("switch", [False, True], ids=["same-chat", "other-chat"])
 @pytest.mark.parametrize("message", ["Failed message", ""], ids=["with-text", "attachments-only"])
 def test_failed_send_restores_attachments_before_newer_draft_even_after_reload(page, switch, message):
