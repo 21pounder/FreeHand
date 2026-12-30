@@ -4620,7 +4620,7 @@ function restoreImageURLs(images) {
 for (const images of Object.values(draftImages)) restoreImageURLs(images);
 const draftKey = () => view.session || `new:${place() || ""}`;
 let draftTimer = 0;
-let firstSendDraft = null;
+let pendingSendDraft = null;
 let draftReady = false;
 const draftsTouched = new Set();                      // only these are this tab's to write: another tab has its own
 // The same for attachments. Their lists change in place, and a file's preview is added to it later, so what tells is a
@@ -4638,7 +4638,7 @@ function saveAttachments(name, all, accepted) {
   if (!changed.length) return;
   const stored = recall(name, {});
   for (const key of changed) {
-    // Do not remove attachments another tab replaced while the first send was pending.
+    // Do not remove attachments another tab replaced while the send was pending.
     if (key === accepted?.key && !sameAttachments(stored[key], before[key])) continue;
     if (now[key]?.length) stored[key] = now[key]; else delete stored[key];
   }
@@ -4647,7 +4647,7 @@ function saveAttachments(name, all, accepted) {
 function saveDrafts({ accepted } = {}) {
   clearTimeout(draftTimer);
   try {
-    const pending = firstSendDraft;
+    const pending = pendingSendDraft;
     const edited = pending && draftsTouched.has(pending.key);
     const stored = JSON.parse(localStorage.getItem("freehand.drafts") || "{}");
     for (const key of draftsTouched) {
@@ -4655,7 +4655,7 @@ function saveDrafts({ accepted } = {}) {
       if (key in drafts) stored[key] = drafts[key];
     }
     draftsTouched.clear();
-    // Keep an unacknowledged first attachment in the recovery copy, not in the live composer.
+    // Keep an unacknowledged message in the recovery copy, not in the live composer.
     if (pending?.text && (edited || (pending.savedKey !== pending.key && !(pending.key in stored)))) {
       pending.savedKey = pending.key;
       pending.savedText = [pending.text, drafts[pending.key]].filter(Boolean).join("\n\n");
@@ -4673,7 +4673,7 @@ function saveDrafts({ accepted } = {}) {
 }
 function canSaveForUpdate() {
   return !!view.overview && !view.state?.busy && !view.sending && !view.waiting.length &&
-    !attachmentReads.length && !firstSendDraft &&
+    !attachmentReads.length && !pendingSendDraft &&
     !view.editing && !$("title").isContentEditable && !document.querySelector(
       'dialog[open]:not(.settings), dialog[open].stacked, dialog[open] [data-pending-edit]');
 }
@@ -5695,7 +5695,7 @@ async function send(mode = "steer") {
     }, 800);
   }
   const giveBack = () => {
-    firstSendDraft = null;                         // the regular draft will own the attachments again
+    pendingSendDraft = null;                         // the regular draft will own the attachments again
     if (first?.isConnected) {
       first.remove();
       if (!log.childElementCount) log.append(welcome(true));
@@ -5721,10 +5721,8 @@ async function send(mode = "steer") {
     const back = key.startsWith("new:") ? () => openFolder(key.slice(4) || null) : () => guard(openSession)(key);
     toast("Message not sent. It is kept as a draft where you wrote it.", ["Go back", back]);
   };
-  if (first && (images.length || files.length)) {
-    // The draft key moves from the welcome page to the new session as soon as it opens.
-    firstSendDraft = { get key() { return key; }, text: input.value, images, files };
-  }
+  // The draft key moves from the welcome page to the new session as soon as it opens.
+  pendingSendDraft = { get key() { return key; }, text: input.value, images, files };
   input.value = "";
   view.images = [];
   view.files = [];
@@ -5771,9 +5769,9 @@ async function send(mode = "steer") {
   } finally {
     clearTimeout(delay);
     first?.querySelector(".starting")?.remove();
-    if (firstSendDraft) {
-      const accepted = firstSendDraft;
-      firstSendDraft = null;
+    if (pendingSendDraft) {
+      const accepted = pendingSendDraft;
+      pendingSendDraft = null;
       // Only clear our own recovery text, not a newer draft from another tab.
       if (accepted.savedKey === key && recall("freehand.drafts", {})[key] === accepted.savedText) {
         draftsTouched.add(key);

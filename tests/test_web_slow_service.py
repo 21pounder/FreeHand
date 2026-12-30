@@ -84,9 +84,13 @@ def test_a_refresh_waiting_for_one_project_follows_the_next_choice_too(page, tmp
     assert page.eval("view.cwd") == target
 
 
-@pytest.mark.parametrize("stage", ["creating", "sending", "accepted"])
-def test_first_attachment_survives_reload_until_the_message_is_accepted(page, tmp_path, stage):
+@pytest.mark.parametrize("stage, existing", [
+    ("creating", False), ("sending", False), ("accepted", False), ("sending", True), ("accepted", True),
+])
+def test_attachment_survives_reload_until_the_message_is_accepted(page, tmp_path, stage, existing):
     session.set_trust(tmp_path, True)
+    if existing:
+        page.eval(f"openSession('{timeline.long_session(1)}')")
     hold = "path === '/api/sessions' && body" if stage == "creating" else "false"
     page.eval(HOLD % hold)
     page.eval("window.delayed = api; api = (path, body) => path.endsWith('/message') "
@@ -114,6 +118,28 @@ def test_first_attachment_survives_reload_until_the_message_is_accepted(page, tm
     files = page.eval("view.files.map(f => [f.name, f.text])")
     assert files == ([] if stage == "accepted" else [["doc.txt", "notes"]])
     assert page.eval("view.images.map(i => i.name)") == ([] if stage == "accepted" else ["shot.png"])
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("accepted", [False, True])
+def test_a_text_message_survives_reload_until_it_is_accepted(page, tmp_path, existing, accepted):
+    session.set_trust(tmp_path, True)
+    if existing:
+        page.eval(f"openSession('{timeline.long_session(1)}')")
+    page.eval(HOLD % "false")
+    page.eval("window.delayed = api; api = (path, body) => path.endsWith('/message') "
+              "? new Promise(go => window.accept = () => go({result:'sent'})) : delayed(path, body)")
+    page.eval("input.value = 'unsent'; grow(); void send()")
+    page.wait_for("Boolean(window.accept)")
+    assert page.eval("input.value") == ""
+    assert page.eval("saveDrafts(); freehandStorage.flush()")
+    if accepted:
+        page.eval("accept()")
+        page.wait_for("!view.sending")
+        assert page.eval("saveDrafts(); freehandStorage.flush()")
+    page.call("Page.reload")
+    page.wait_for("!window.delayed && typeof view !== 'undefined' && view.overview && view.stream?.readyState === 1")
+    assert page.eval("input.value") == ("" if accepted else "unsent")
 
 
 @pytest.mark.parametrize("first, replace", [("first", False), ("first", True), ("", False)])
