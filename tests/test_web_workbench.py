@@ -462,6 +462,32 @@ def test_late_git_patches_do_not_replace_the_last_file_or_commit(client, chrome_
         assert page.eval("document.querySelector('.git-files .on').dataset.path") == "b.txt"
 
 
+def test_staged_rename_diff_shows_only_the_edited_line(client, chrome_page):
+    sid = create(client)
+    cwd = client.hub.cwd
+    git(cwd, "init", "-b", "main")
+    original = "first line\nsecond line\npending\nlast line\n"
+    (cwd / "old.txt").write_text(original)
+    git(cwd, "add", "old.txt")
+    git(cwd, "commit", "-m", "initial")
+    git(cwd, "mv", "old.txt", "new.txt")
+    (cwd / "new.txt").write_text(original.replace("pending", "approved"))
+    git(cwd, "add", "new.txt")
+
+    start(chrome_page, client, sid)
+    chrome_page.eval("freehandWorkbench.open('git')")
+    rename = '.git-files [data-path="new.txt"]'
+    chrome_page.wait_for(f"Boolean(document.querySelector('{rename} .st-R'))")
+    chrome_page.wait_for("Boolean(document.querySelector('.git-patch'))")
+    chrome_page.eval(f"document.querySelector('{rename} .file-name + button').click()")
+    chrome_page.wait_for("Boolean(document.querySelector('.git-patch .d-add'))")
+    assert chrome_page.eval("[...document.querySelectorAll('.git-patch .d-note')].map(e => e.textContent)") == [
+        "rename from old.txt", "rename to new.txt"]
+    changes = chrome_page.eval("""[...document.querySelectorAll('.git-patch .d-add, .git-patch .d-del')]
+        .map(row => [row.className, row.querySelector('.d-text').textContent])""")
+    assert changes == [["d-del", "pending"], ["d-add", "approved"]]
+
+
 def test_unstage_a_rename_restores_both_paths_and_keeps_other_files_staged(client, chrome_page):
     sid = create(client)
     cwd = client.hub.cwd
