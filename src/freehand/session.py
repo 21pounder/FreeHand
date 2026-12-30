@@ -10,6 +10,8 @@ import json
 import os
 import platform
 import re
+import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -1002,21 +1004,74 @@ def find(prefix: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def copy_journal(src: Path, new: Path) -> None:
-    """*src*'s journal into *new*, whole lines only and written in one step: another process may be appending to
-    it, and a trailing line caught mid-write would otherwise join the next record written here onto itself."""
+def _branch_record(line: bytes, src: Path, new: Path) -> dict[str, Any] | None:
+    """Only turn boundaries and Bash results matter for deciding which output files the branch keeps."""
+    from freehand import export
+    if export.journal_kind(line) not in (None, b"user", b"rewind", b"tool_result"):
+        return None
     try:
-        data = (src / "log" / "journal.jsonl").read_bytes()
-    except FileNotFoundError:
-        return
-    end = data.rfind(b"\n") + 1                    # a line without its newline is one still being written
-    if not end:
-        return
+        event = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict):
+        return None
+    if event.get("kind") in ("user", "rewind"):
+        return event
+    if event.get("kind") != "tool_result" or event.get("tool") != "bash":
+        return None
+    if not isinstance(event.get("output"), str):
+        return None
+    path = Path(event["output"])
+    if path.parent != src / "log" / "outputs" or not re.fullmatch(r"t[0-9]+_c[0-9]+\.txt", path.name):
+        return None
+    event["output"] = str(new / "log" / "outputs" / path.name)
+    return event
+
+
+def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn: int = 0) -> None:
+    """Copy whole records only: a trailing line caught mid-write would join the next record written in the branch.
+    Keep the command output for the turns the branch shows, even if the original session is later trashed."""
+    from freehand import export
     target = new / "log" / "journal.jsonl"
     target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        journal = (src / "log" / "journal.jsonl").open("rb")
+    except FileNotFoundError:
+        if rewind_users is None:
+            return
+        journal = contextlib.nullcontext(())
     tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
-    tmp.write_bytes(data[:end])
-    os.replace(tmp, target)
+    try:
+        with journal as lines, tmp.open("wb") as out:
+            records = []
+            for line in lines:
+                if not line.endswith(b"\n"):
+                    break
+                event = _branch_record(line, src, new)
+                if event is not None:
+                    records.append(event)
+                    if event.get("kind") == "tool_result":
+                        line = (json.dumps(event) + "\n").encode()
+                out.write(line)
+            if rewind_users is not None:
+                rewind = {"ts": round(time.time(), 3), "turn": turn, "kind": "rewind", "users": rewind_users}
+                records.append(rewind)
+                out.write((json.dumps(rewind) + "\n").encode())
+        for event in export.after_rewinds(records):
+            if event.get("kind") != "tool_result":
+                continue
+            dest = Path(event["output"])
+            path = src / "log" / "outputs" / dest.name
+            try:
+                safepath.check_within(src, path)
+                if not osutil.is_link(path) and stat.S_ISREG(path.lstat().st_mode):
+                    dest.parent.mkdir(exist_ok=True)
+                    shutil.copyfile(path, dest)
+            except (FileNotFoundError, safepath.OutsideRoot):
+                pass                                # cleanup may already have removed an old output
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict[str, Any]] | None = None,
@@ -1025,8 +1080,6 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     the journal it is shown from (with a rewind of every message from number *rewind_users* on), the message
     records (or *messages*), the images and the file snapshots; titled "… (branch)". *d* is left as it is, and so
     are the files in the folder: both sessions work on them. (/fork in the terminal, `--resume ID --fork`.)"""
-    import shutil
-
     from freehand.runtime.agent import Agent
     if items is None:
         items = _transcript_items(d)
@@ -1039,17 +1092,12 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     for name in ("images", imagefiles.DIRECTORY, "snapshots.git"):
         if (d / name).is_dir():
             shutil.copytree(d / name, new / name)
-    (new / "log").mkdir(exist_ok=True)
-    copy_journal(d, new)
     meta = {}
     try:
         meta = json.loads(osutil.read_text((d / ".state" / "meta.json")))
     except (FileNotFoundError, ValueError):
         pass
-    if rewind_users is not None:                    # what came after, taken back as a rewind takes it back
-        with open(new / "log" / "journal.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"ts": round(time.time(), 3), "turn": meta.get("turn", 0), "kind": "rewind",
-                                "users": rewind_users}) + "\n")
+    copy_journal(d, new, rewind_users=rewind_users, turn=meta.get("turn", 0))
     if messages is None:
         try:
             messages = json.loads(osutil.read_text((d / "messages.json")))
@@ -1122,7 +1170,6 @@ def trash(d: Path) -> Path:
 
 
 def _move_to_trash(d: Path) -> Path:
-    import shutil
     target = auth.home() / "trash" / d.name
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.exists():
@@ -1493,7 +1540,6 @@ def own_command() -> str:
     else this interpreter (a source checkout, or a PATH without the installation's directory). The desktop app's
     bundled CLI is the program itself, not a Python that takes `-m`."""
     import shlex
-    import shutil
     import sys
     found = shutil.which("freehand")
     if found and Path(found).resolve().parent == Path(sys.executable).parent:

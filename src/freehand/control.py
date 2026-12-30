@@ -1357,12 +1357,8 @@ class Controller:
         for name in ("images", imagefiles.DIRECTORY, "snapshots.git"):
             if (self.dir / name).is_dir():
                 shutil.copytree(self.dir / name, d / name)
-        (d / "log").mkdir(exist_ok=True)
-        session.copy_journal(self.dir, d)
-        if n + 1 < len(shown):                             # what came after, taken back as a rewind takes it back
-            with open(d / "log" / "journal.jsonl", "a", encoding="utf-8") as f:
-                f.write(json.dumps({"ts": round(time.time(), 3), "turn": self.agent.meta.get("turn", 0),
-                                    "kind": "rewind", "users": n + 1}) + "\n")
+        rewind_users = n + 1 if n + 1 < len(shown) else None
+        session.copy_journal(self.dir, d, rewind_users=rewind_users, turn=self.agent.meta.get("turn", 0))
         session._atomic_write_json(d / "messages.json", kept)
         (d / ".state").mkdir(exist_ok=True)
         meta = {**self.agent.meta, "status": "idle", "finish_summary": None}

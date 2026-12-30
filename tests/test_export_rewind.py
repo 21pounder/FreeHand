@@ -61,6 +61,35 @@ def test_html_and_history_use_original_image_numbers_even_when_messages_share_a_
     assert embedded == ([images[3]] if missing else [images[0], images[3]])
 
 
+def test_fork_copies_only_recorded_bash_outputs_and_survives_missing_files(tmp_path):
+    original = session.create(tmp_path, interactive=True)
+    agent = Agent(original)
+    saved, missing, unused, later = (agent.out_path(k) for k in (1, 2, 3, 4))
+    saved.write_bytes(b"$ cat report\nfirst result\n")
+    unused.write_bytes(b"unreferenced")
+    later.write_bytes(b"$ cat report\nlater result\n")
+    outside = tmp_path / "t001_c4.txt"
+    outside.write_bytes(b"unrelated")
+    agent.journal("user", text="Read the report")
+    for path in (saved, missing, outside, later):
+        if path == later:
+            agent.journal("user", text="A later turn")
+        agent.journal("tool_call", tool="bash", args=json.dumps({"command": "cat report"}))
+        agent.journal("tool_result", tool="bash", output=str(path), exit_code=0)
+    journal = original / "log" / "journal.jsonl"
+    before = journal.read_bytes()
+
+    branch = session.fork(original, rewind_users=1)
+    assert journal.read_bytes() == before
+    outputs = branch / "log" / "outputs"
+    assert list(outputs.iterdir()) == [outputs / saved.name]
+    saved.write_bytes(b"$ cat report\nreplacement\n")
+    assert next(e for e in control.history(branch) if e.get("name") == "bash")["output"] == "first result"
+    nested = session.fork(branch)
+    session.trash(branch)
+    assert "first result" in session.export_markdown(nested)
+
+
 def test_rewind_to_start_discards_all_previous_turns(tmp_path):
     d = session.create(tmp_path, interactive=True)
     agent = Agent(d)

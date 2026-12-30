@@ -1024,6 +1024,30 @@ def test_a_reply_branches_into_a_new_chat_that_holds_the_conversation_up_to_it(p
         srv.close()
 
 
+def test_a_branch_keeps_command_output_after_the_original_is_deleted(project):
+    srv = FakeResponses([[call("bash", 1, command="cat report.txt")], [say("Done.")]])
+    try:
+        (project.hub.cwd / "report.txt").write_text("12 tests passed\n")
+        session.save_setting("api_base", srv.url)
+        session.set_trust(project.hub.cwd, True)
+        sid = project.request("/api/sessions", {})[1]["id"]
+        at = f"/api/sessions/{sid}"
+        assert project.request(at + "/message", {"text": "Read the report."})[0] == 200
+        wait_until(lambda: not project.hub.controller(sid).busy, what="the turn")
+        status, made = project.request(at + "/branch", {"n": 0})
+        assert status == 200
+    finally:
+        srv.close()
+
+    branch = f"/api/sessions/{made['id']}"
+    assert project.request(at + "/delete", {}) == (200, {"ok": True})
+    history = project.request(branch)[1]["history"]
+    step = next(e for e in history if e["type"] == "tool" and e["name"] == "bash")
+    assert step["ok"] and step["output"] == "12 tests passed"
+    for suffix in ("/export", "/export?format=md"):
+        assert b"12 tests passed" in project.raw(branch + suffix)[1]
+
+
 def test_a_branch_does_not_inherit_a_journal_line_caught_mid_write(project):
     srv = FakeResponses([[say("One.")], [say("Another answer.")]])
     try:
