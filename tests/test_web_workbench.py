@@ -113,6 +113,36 @@ def test_workbench_panels_file_csv_git_and_safe_review(client, chrome_page):
     assert not chrome_page.exceptions
 
 
+@pytest.mark.parametrize("staged", [False, True])
+def test_git_line_feedback_quotes_the_selected_line_in_the_draft(client, chrome_page, staged):
+    page, cwd = chrome_page, client.hub.cwd
+    git(cwd, "init", "-b", "main")
+    (cwd / "a.txt").write_text("old\n")
+    git(cwd, "add", "a.txt")
+    git(cwd, "commit", "-m", "initial")
+    (cwd / "a.txt").write_text("new\n")
+    if staged:
+        git(cwd, "add", "a.txt")
+    sid = create(client)
+    start(page, client, sid)
+    page.eval("freehandWorkbench.open('git')")
+    if staged:
+        page.wait_for("Boolean(document.querySelector('.wb-review .git-patch'))")
+        page.eval("document.querySelector('.git-files .wb-row button:last-child').click()")
+    page.wait_for("Boolean(document.querySelector('.git-patch .d-add .d-num'))")
+    number = "document.querySelector('.git-patch .d-add .d-num')"
+    if staged:
+        page.eval(number + ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))")
+    else:
+        page.eval(number + ".click()")
+    assert page.eval("$('dialog').open")
+    page.eval("$('dialog').querySelector('input').value = 'Check this'; "
+              "$('dialog').querySelector('form').requestSubmit()")
+    page.wait_for("input.value.includes('Check this')")
+    assert "Review: a.txt:1\n```\nnew\n```\nCheck this" in page.eval("input.value")
+    assert client.hub.controller(sid).agent.meta["model_calls"] == 0
+
+
 def test_port_change_restores_text_attachments_preferences_and_session(client, chrome_page, tmp_path):
     sid = create(client, True)
     start(chrome_page, client, sid)
