@@ -736,7 +736,7 @@
     const busy = Boolean(view.state?.busy);
     if (key !== lastKey) {
       lastKey = key; summary = null; scriptsFor = ""; scripts = [];
-      if (!view.session || key.startsWith("s:")) view.nextWorktree = view.session ? null : view.nextWorktree;
+      view.nextWorktree = null;                         // the branch and its base belong to the previous project
       drawAll(); soon(0); terminal.sessionChanged();
     } else if (wasBusy && !busy) soon(400);                 // a turn has ended: what it changed shows
     wasBusy = busy;

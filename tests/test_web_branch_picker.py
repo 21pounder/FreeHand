@@ -109,6 +109,33 @@ def test_all_branches_can_be_searched_and_main_selected(client, chrome_page, exi
     assert not page.exceptions
 
 
+def test_switching_projects_before_sending_clears_the_worktree_choice(client, chrome_page, tmp_path):
+    page = chrome_page
+    other = tmp_path / "other"
+    other.mkdir()
+    repo(client.hub.cwd)
+    repo(other)
+    assert client.request("/api/projects", {"path": str(other)})[0] == 200
+    start(page, client, wb.create(client))
+    page.eval(f"openFolder({json.dumps(str(other))})")
+    page.wait_for(f"view.cwd === {json.dumps(str(other))} && !view.opening")
+    page.wait_for(f"document.querySelector('{CHIP}').textContent === 'main'")
+    open_picker(page)
+    click(page, ".branch-before button:nth-of-type(2)")
+    page.wait_for("dialog.open")
+    page.eval("dialog.querySelector('input').select()")
+    page.call("Input.insertText", {"text": "feature/only-here"})
+    key(page, "Enter")
+    page.wait_for("!dialog.open")
+    assert page.eval("freehandNewSession()") == {"worktree": {"branch": "feature/only-here", "base": "main"}}
+
+    page.eval(f"openFolder({json.dumps(str(client.hub.cwd))})")
+    page.wait_for(f"view.cwd === {json.dumps(str(client.hub.cwd))} && !view.opening")
+    assert page.eval("freehandNewSession()") == {}
+    page.wait_for(f"document.querySelector('{CHIP}').textContent === 'main'")
+    assert not page.exceptions
+
+
 def test_branch_picker_dismissal_search_reset_and_small_viewports(client, chrome_page):
     page = chrome_page
     many_branches(client.hub.cwd)
