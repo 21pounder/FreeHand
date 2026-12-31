@@ -360,12 +360,13 @@ def test_palette_keyboard_groups_search_race_and_no_model_command(page):
     assert not page.eval("document.querySelector('.palette-results').textContent.includes('Stale result')")
     e2e._press(page, "Escape", 27)
     assert not page.eval("dialog.open")
-    page.eval("api=realApi; commandPalette()")
+    page.eval("api=realApi; setInput('Unsent draft'); grow(); commandPalette()")
     page.wait_for("document.activeElement.classList.contains('palette-search')")
     page.eval("document.activeElement.value='/new'; document.activeElement.dispatchEvent(new Event('input'))")
     e2e._press(page, "Enter", 13)
     assert not page.eval("dialog.open")
     assert page.eval("view.session") is None  # /new uses the existing UI action; nothing is sent to a model
+    assert page.eval("input.value") == "Unsent draft"
 
 
 def test_closing_either_search_aborts_the_pending_fetch(page):
