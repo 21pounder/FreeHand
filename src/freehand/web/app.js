@@ -5539,6 +5539,10 @@ async function attachStored(names) {
   }
 }
 
+$("outbox").addEventListener("scroll", () => {
+  if ($("outbox").contains(view.menuFrom)) closeMenus();
+});
+
 const queueMore = el("button", "queue-more"), queueCount = el("span");
 queueMore.type = "button";
 queueMore.append(queueCount, icon("down"));
@@ -5558,6 +5562,7 @@ function syncOutbox(expanded = queueMore.getAttribute("aria-expanded") === "true
     if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null);
     node.hidden = i > 0 && !expanded;
   });
+  if (view.menuFrom?.matches(".queue-effort") && !view.menuFrom.isConnected) leaveMenu();
   box.hidden = !rows.length;
   queueMore.setAttribute("aria-expanded", String(expanded && rows.length > 1));
   if (rows.length < 2) { queueMore.remove(); return; }
@@ -5682,17 +5687,68 @@ function waitingNode(entry) {
       }
     } finally { back.disabled = false; }
   }));
-  node.append(lead, details, back);
+  node.append(lead, details, el("span", "queue-settings"), back);
   return node;
+}
+
+// A row names its model and level only where they change from the message before it; the others show them on hover.
+function syncQueueEffort(node, entry, offered, before) {
+  let button = node.querySelector(".queue-effort");
+  if (!entry.id || entry.mode !== "queue" || !entry.reasoning_effort || !offered?.length) {
+    button?.remove();
+    return;
+  }
+  if (!button) {
+    button = el("button", "queue-effort");
+    button.type = "button";
+    button.setAttribute("aria-haspopup", "menu");
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => pickEffort(button, button.dataset.effort, (effort) => {
+      // Only queue events update the row. A late HTTP reply must not restore a delivered message.
+      button.focus();
+      return api(at("queue-effort"), { queue_id: node.dataset.id, reasoning_effort: effort });
+    }));
+    node.querySelector(".queue-settings").append(button);
+  }
+  const level = fitEffort(entry.reasoning_effort, offered);
+  // A new model is named with its level, even when the level stays.
+  button.classList.toggle("same", level === before && !node.querySelector(".queue-model:not(.same)"));
+  if (level === button.dataset.effort && offered.join() === button.dataset.offered) return;
+  if (button === view.menuFrom) leaveMenu();
+  const label = effortName(level, offered);
+  button.dataset.effort = level;
+  button.dataset.offered = offered.join();
+  button.setAttribute("aria-label", `Reasoning effort: ${label}`);
+  button.replaceChildren(label, icon("down"));
+}
+
+function syncQueueModel(node, entry, before) {
+  let label = node.querySelector(".queue-model");
+  if (!entry.model) { label?.remove(); return; }
+  if (label?.title !== entry.model) {
+    label?.remove();
+    label = el("span", "queue-model");
+    label.append(modelName(entry.model, modelLabel(entry.model)));
+    label.title = entry.model;
+    node.querySelector(".queue-settings").prepend(label);
+  }
+  label.classList.toggle("same", entry.model === before);
 }
 
 function syncWaiting(state) {
   if (state && !Array.isArray(state.queued_messages) && !Array.isArray(state.queued)) return;
   const entries = state?.queued_messages || (state?.queued || []).map((text) => ({ text }));
   const previous = [...view.waiting];
+  let model = state?.model;
+  let before = state?.turn_effort || state?.reasoning_effort;
   view.waiting = entries.map((entry) => {
     const i = previous.findIndex((n) => entry.id ? n.dataset.id === entry.id : n.dataset.text === entry.text);
-    return i < 0 ? waitingNode(entry) : previous.splice(i, 1)[0];
+    const node = i < 0 ? waitingNode(entry) : previous.splice(i, 1)[0];
+    syncQueueModel(node, entry, model);
+    if (entry.model) model = entry.model;
+    syncQueueEffort(node, entry, entry.efforts || state?.efforts, before);
+    if (entry.mode === "queue" && entry.reasoning_effort) before = entry.reasoning_effort;
+    return node;
   });
   syncOutbox();
 }
@@ -6579,12 +6635,16 @@ function pickModelAndEffort() {
   });
 }
 
-function pickEffort(anchor) {
+function pickEffort(anchor, current = effortNow(), choose = null) {
   const offered = effortsFor(modelNow());
   if (!offered.length) { toast(`The reasoning effort of ${modelNow()} is set by the model`); return; }
   popMenu(anchor, ["reasoning effort", ...offered.map((effort) => [
     effortName(effort, offered).toLowerCase(),
-    guard(async () => { await setEffort(effort); input.focus(); }), "", "", effort === effortNow()])]);
+    guard(async () => {
+      if (choose) return choose(effort);
+      await setEffort(effort);
+      input.focus();
+    }, true), "", "", effort === current])]);
 }
 
 // ---- the drawer: changes, context ---------------------------------------------------------------------------------
