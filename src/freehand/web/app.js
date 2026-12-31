@@ -6015,7 +6015,17 @@ function fadeEdges(node) {
   mark();
 }
 
-let fileQuery = 0, fileSuggestPending = false;
+let fileQuery = 0, fileSuggestPending = false, filePrefix = null;
+
+function atFileMention() {
+  return input.selectionStart === filePrefix.length && input.selectionEnd === filePrefix.length
+    && input.value.startsWith(filePrefix);
+}
+
+input.addEventListener("selectionchange", () => {
+  if (filePrefix !== null && !atFileMention()) hidePopup();
+});
+
 function showPopup(items, pick) {
   if (items.length) window.freehandSuggestions?.editing();
   const popup = $("popup");
@@ -6041,6 +6051,7 @@ function showPopup(items, pick) {
 function hidePopup() {
   fileQuery += 1;
   fileSuggestPending = false;
+  filePrefix = null;
   $("popup").hidden = true;
   view.popupItems = [];
   view.popupAt = 0;
@@ -6049,6 +6060,7 @@ function hidePopup() {
 async function suggest() {
   const mine = ++fileQuery, draft = draftKey();
   fileSuggestPending = false;
+  filePrefix = null;
   const before = input.value.slice(0, input.selectionStart);
   if (/^\/[\w-]*$/.test(before)) {
     const word = before.toLowerCase();
@@ -6073,6 +6085,7 @@ async function suggest() {
   const mention = before.match(/(^|\s)@([^\s@]*)$/);
   const workdir = view.state?.cwd || view.cwd;
   if (mention && workdir) {
+    filePrefix = before;
     fileSuggestPending = true;
     const location = view.session ? `session=${encodeURIComponent(view.session)}`
       : `cwd=${encodeURIComponent(workdir)}`;
@@ -6080,8 +6093,10 @@ async function suggest() {
       .catch(() => ({ files: [] }));
     if (mine !== fileQuery) return;
     fileSuggestPending = false;
-    if (draft !== draftKey() || document.activeElement !== input
-        || input.value.slice(0, input.selectionStart) !== before) return;
+    if (draft !== draftKey() || document.activeElement !== input || !atFileMention() || !files.length) {
+      hidePopup();
+      return;
+    }
     const items = files.map((key) => {
       // External files use absolute paths. Keep the filename visible when the folder is truncated.
       if (!/^(?:[a-z]:)?\//i.test(key)) return { key };
@@ -6089,8 +6104,10 @@ async function suggest() {
       return { key, label: key.slice(slash + 1), detail: key.slice(0, slash) || "/" };
     });
     showPopup(items, (item) => {
+      // A key or click can arrive before selectionchange dismisses the popup.
+      if (mine !== fileQuery || !atFileMention()) return hidePopup();
       const start = before.length - mention[2].length - 1;
-      setInput(input.value.slice(0, start) + item.key + " " + input.value.slice(input.selectionStart),
+      setInput(input.value.slice(0, start) + item.key + " " + input.value.slice(before.length),
                start + item.key.length + 1);
       hidePopup();
       grow();
