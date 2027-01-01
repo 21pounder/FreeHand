@@ -734,7 +734,11 @@
   addEventListener("freehand-state", () => {
     const key = placeKey();
     const busy = Boolean(view.state?.busy);
+    // The welcome names the chosen project before its overview replaces the previous folder.
+    branchChip.disabled = Boolean(view.going && view.going.cwd !== view.cwd);
     if (key !== lastKey) {
+      if (view.menuFrom === branchChip) closeMenus();
+      summaryReq += 1;
       lastKey = key; summary = null; scriptsFor = ""; scripts = [];
       view.nextWorktree = null;                         // the branch and its base belong to the previous project
       drawAll(); soon(0); terminal.sessionChanged();
