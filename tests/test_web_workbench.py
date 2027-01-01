@@ -78,6 +78,41 @@ def test_closed_csv_preview_skips_localization_until_reopened(client, chrome_pag
     assert page.eval("document.querySelector('#drawer .data-table td').textContent") == 'sample'
 
 
+def test_git_filename_prefers_the_worktree_unless_only_the_index_changed(client, chrome_page):
+    page, cwd = chrome_page, client.hub.cwd
+    git(cwd, "init", "-b", "main")
+    for name in ("a.txt", "b.txt", "d.txt"):
+        (cwd / name).write_text("original\n")
+    git(cwd, "add", "a.txt", "b.txt", "d.txt")
+    git(cwd, "commit", "-m", "initial")
+    for name in ("a.txt", "b.txt"):
+        (cwd / name).write_text("staged\n")
+    git(cwd, "add", "a.txt", "b.txt")
+    (cwd / "b.txt").write_text("unstaged\n")
+    (cwd / "c.txt").write_text("created\n")
+    git(cwd, "add", "c.txt")
+    git(cwd, "rm", "d.txt")
+    start(page, client, create(client))
+    page.eval("freehandWorkbench.open('git')")
+    added = "document.querySelector('.git-patch .d-add .d-text')?.textContent.trim()"
+    page.wait_for("!!document.querySelector('.git-patch')")
+    assert page.eval(added) == "staged"
+
+    def select(name, selector=".file-name"):
+        page.eval(f"document.querySelector('.git-files [data-path=\"{name}\"] {selector}').click()")
+
+    select("b.txt")
+    page.wait_for(f"{added} === 'unstaged'")
+    select("b.txt", "button:last-child")  # The explicit Staged action still wins for a mixed file.
+    page.wait_for(f"{added} === 'staged'")
+    select("c.txt")
+    page.wait_for(f"{added} === 'created'")
+    select("d.txt")
+    page.wait_for("document.querySelector('.git-patch .d-del .d-text')?.textContent.trim() === 'original'")
+    select("a.txt")
+    page.wait_for(f"{added} === 'staged'")
+
+
 def test_workbench_panels_file_csv_git_and_safe_review(client, chrome_page):
     sid = create(client)
     cwd = client.hub.cwd
