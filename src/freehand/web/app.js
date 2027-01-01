@@ -5258,6 +5258,8 @@ function drawThumbs() {
     chip.append(remove);
     box.append(chip);
   });
+  // Anchor unfinished reads to the next completed file, even when several reads share that slot.
+  const fileCards = [...box.children];
   view.images.forEach((image, i) => {
     const figure = el("figure", "image-thumb");
     const preview = el("button", "image-preview");
@@ -5307,7 +5309,8 @@ function drawThumbs() {
       drawThumbs();
     });
     chip.append(remove);
-    box.append(chip);
+    if (read.image) box.append(chip);
+    else box.insertBefore(chip, fileCards[fileSlot(view.files, read.order)] || null);
   }
 }
 
@@ -5392,6 +5395,20 @@ function insertPaths(paths) {
 
 const attachmentReads = [];
 const pendingAttachments = () => attachmentReads.filter((r) => r.key === draftKey() && !r.error);
+
+// Reads can finish out of order across picker selections. Keep the order local to this page, out of saved drafts.
+const fileOrder = new WeakMap();
+let nextFileOrder = 0;
+function fileSlot(files, order) {
+  let index = files.length;
+  while (index && fileOrder.get(files[index - 1]) > order) index--;
+  return index;
+}
+function addDraftFile(files, file, order = ++nextFileOrder) {
+  fileOrder.set(file, order);
+  files.splice(fileSlot(files, order), 0, file);
+}
+
 const fileSize = (n) => n < 1000 ? `${n} B` : n < 1e6 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`;
 // Keep the wire payload small even when several Retina screenshots are dropped together. Decode
 // large originals one at a time; the preview, draft and message all use the same prepared bytes.
@@ -5457,11 +5474,12 @@ function attach(files, asPaths = false) {
     if (path && asPaths) { paths.push(path); continue; }
     const image = /^image\/(png|jpeg|gif|webp)$/.test(file.type);
     const text = !/^image\//.test(file.type) && isText(file);
+    const order = image ? undefined : ++nextFileOrder;
     if (!text && !image) {
       if (path) {
         if (texts.some((f) => f.path === path)) continue;
         const attached = { name: file.name, size: file.size, path };
-        texts.push(attached);
+        addDraftFile(texts, attached, order);
         if (desktop?.thumbnailFor) {
           // A slow/unavailable system preview must not block sending, move drafts, or resurrect a removed file.
           const preview = Promise.resolve().then(() => desktop.thumbnailFor(file)).catch(() => "").then((url) => {
@@ -5475,12 +5493,12 @@ function attach(files, asPaths = false) {
         }
         continue;
       }
-      attachmentReads.push({ key, name: file.name, error: "Requires a local file path" });
+      attachmentReads.push({ key, name: file.name, order, error: "Requires a local file path" });
       toast(`${file.name}: only images and text files go with a message here. Put it in the project and mention `
         + "it with @, or attach it as a local file in the desktop app");
       continue;
     }
-    const read = { key, name: file.name || "image", image };
+    const read = { key, name: file.name || "image", image, order };
     attachmentReads.push(read);
     const limit = image ? (view.overview?.image_input_max || 20e6) : TEXT_MAX;
     if (file.size > limit) { read.limit = limit; read.error = "Too large · limit $1"; continue; }
@@ -5492,7 +5510,7 @@ function attach(files, asPaths = false) {
     promise.then((data) => {
       if (read.cancelled) return;
       if (text && data.includes("\u0000")) throw new Error("Not a text file");
-      if (text) texts.push({ name: file.name, size: file.size, text: data });
+      if (text) addDraftFile(texts, { name: file.name, size: file.size, text: data }, order);
       else images.push(data);
       draftFiles[key] = texts;
       draftImages[key] = images;
@@ -7095,7 +7113,7 @@ function restoreUserMessage(text) {
   const message = splitMessageFiles(text);
   if (message.text) putInInput(message.text);
   for (const file of message.files) {
-    if (!view.files.some((f) => f.path === file.path)) view.files.push(file);
+    if (!view.files.some((f) => f.path === file.path)) addDraftFile(view.files, file);
   }
   drawThumbs();
 }
