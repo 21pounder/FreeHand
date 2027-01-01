@@ -199,17 +199,28 @@ def push_plan(root: Path, upstream: Any = None) -> tuple[str, str, str, bool]:
     return branch, remote_name("origin" if "origin" in remotes else remotes[0], remotes), branch, True
 
 
-def push(root: Path, upstream: Any = None, expect: Any = None) -> str:
-    """Push the current branch to the one remote branch push_plan() names, as one explicit refspec after `--`: a
-    remote or branch name can never be read as an option, and push.default or a remote's push refspecs cannot
-    widen it. *expect* ("remote/branch", as the confirmation showed it) must still be the target, or nothing is
-    pushed and the person confirms again."""
-    branch, remote, into, track = push_plan(root, upstream)
+def check_branch(expected: Any, current: str) -> None:
+    if expected is not None:
+        require(expected == current, "The current branch changed. Review the branch and try again.", 409)
+
+
+def checked_push_plan(root: Path, upstream: Any, expect: Any, branch: Any = None) -> tuple[str, str, str, bool]:
+    current, remote, into, track = push_plan(root, upstream)
+    check_branch(branch, current)
     if expect is not None:
         require(isinstance(expect, str) and expect == f"{remote}/{into}",
                 f"The push target changed to {remote}/{into} after you confirmed. Nothing was pushed; "
                 "check the branch and remote, then push again.", 409)
     require(_valid_branch(root, into), "Invalid remote branch name.")
+    return current, remote, into, track
+
+
+def push(root: Path, upstream: Any = None, expect: Any = None, *, expected_branch: Any = None) -> str:
+    """Push the current branch to the one remote branch push_plan() names, as one explicit refspec after `--`: a
+    remote or branch name can never be read as an option, and push.default or a remote's push refspecs cannot
+    widen it. *expect* ("remote/branch", as the confirmation showed it) must still be the target, or nothing is
+    pushed and the person confirms again."""
+    branch, remote, into, track = checked_push_plan(root, upstream, expect, expected_branch)
     # The repository's config does not choose the program run on the other side of a local or SSH remote (a
     # command-line --receive-pack wins over remote.<name>.receivepack; a -c one would not), nor an ext:: transport.
     return run(root, [*workbench.GIT, "-c", "protocol.ext.allow=never", "push", "--receive-pack=git-receive-pack",
@@ -217,14 +228,16 @@ def push(root: Path, upstream: Any = None, expect: Any = None) -> str:
                       f"refs/heads/{branch}:refs/heads/{into}"], timeout=120)
 
 
-def create_pr(root: Path, title: str = "", body: str = "", expect: Any = None) -> dict[str, Any]:
+def create_pr(root: Path, title: str = "", body: str = "", expect: Any = None, *,
+              expected_branch: Any = None) -> dict[str, Any]:
     """A pull request of the current branch into the default one: with the GitHub CLI when there is one, else the
     compare page in the browser, where the person writes it."""
     s = summary(root, pr=False)
+    check_branch(expected_branch, s["branch"])
     require(s["branch"] and s["branch"] != s["default"],
             f"Create a branch for this work first: pull requests go into {s['default'] or 'the default branch'}.")
     if not s["upstream"] or s["ahead"]:
-        push(root, expect=expect)
+        push(root, expect=expect, expected_branch=s["branch"])
     forget_pull_request(root, s["branch"])
     if s["gh"]:
         args = ["gh", "pr", "create", "--head", s["branch"]]

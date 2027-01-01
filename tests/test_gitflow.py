@@ -87,6 +87,64 @@ def test_web_addresses_of_remotes():
     assert gitflow.web_url("/some/local/path") is None
 
 
+@pytest.mark.parametrize("action, message", [("commit-push", "only for main"), ("create-pr", "only for main"),
+                                              ("create-pr", "")])
+def test_checkout_changed_before_confirming_a_commit(client, tmp_path, action, message):
+    cwd = client.hub.cwd
+    repo(cwd, tmp_path / "remote.git")
+    sid = create(client)
+    (cwd / "b.txt").write_text("two\n")
+    shown = get(client, "git-summary", sid)[1]
+    # Both local branches push to origin/main. Checking just the destination would accept the wrong one.
+    git(cwd, "switch", "-c", "alternative", "--track", "origin/main")
+    git(cwd, "config", "push.default", "upstream")
+    assert get(client, "git-summary", sid)[1]["push_to"] == shown["push_to"] == "origin/main"
+    status, error = post(client, "git", sid, action=action, message=message, confirm=True,
+                         expect=shown["push_to"], branch=shown["branch"])
+    assert status == 409, error
+    assert git(cwd, "rev-parse", "HEAD") == git(cwd, "rev-parse", "main")
+    assert git(cwd, "status", "--porcelain").strip() == "?? b.txt"
+
+
+@pytest.mark.parametrize("action", ["commit-push", "create-pr"])
+def test_checkout_changes_after_commit_before_push(client, tmp_path, monkeypatch, action):
+    cwd, remote = client.hub.cwd, tmp_path / "remote.git"
+    repo(cwd, remote)
+    sid = create(client)
+    git(cwd, "switch", "-c", "alternative", "--track", "origin/main")
+    git(cwd, "config", "push.default", "upstream")
+    (cwd / "other.txt").write_text("not confirmed")
+    git(cwd, "add", "other.txt")
+    git(cwd, "commit", "-m", "other")
+    git(cwd, "switch", "main")
+    before = git(remote, "rev-parse", "main")
+    (cwd / "own.txt").write_text("confirmed")
+    commit = gitflow.commit_all
+
+    def switch_after(root, message):
+        result = commit(root, message)
+        git(root, "switch", "alternative")
+        return result
+
+    monkeypatch.setattr(gitflow, "commit_all", switch_after)
+    status, error = post(client, "git", sid, action=action, message="intended", confirm=True,
+                         expect="origin/main", branch="main")
+    assert status == 409 and "local commit was created" in error["error"], error
+    assert git(cwd, "log", "-1", "--format=%s", "main").strip() == "intended"
+    assert git(remote, "rev-parse", "main") == before
+
+
+def test_changed_push_target_stops_the_commit_too(client, tmp_path):
+    cwd = client.hub.cwd
+    repo(cwd, tmp_path / "remote.git")
+    sid = create(client)
+    (cwd / "b.txt").write_text("two\n")
+    status, error = post(client, "git", sid, action="commit-push", message="not yet", confirm=True,
+                         expect="other/main")
+    assert status == 409, error
+    assert git(cwd, "status", "--porcelain").strip() == "?? b.txt"
+
+
 def test_commit_and_push_from_the_header_and_the_pr_page_without_gh(client, tmp_path, monkeypatch):
     monkeypatch.setattr(gitflow.shutil, "which", lambda name: None if name == "gh" else "/usr/bin/" + name)
     cwd = client.hub.cwd
