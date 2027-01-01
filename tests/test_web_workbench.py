@@ -524,6 +524,43 @@ def test_history_opened_during_a_commit_shows_the_new_commit(client, chrome_page
     assert page.eval("document.querySelector('.git-files').textContent.includes('Nothing to commit')")
 
 
+def test_sent_message_font_tracks_the_composer_size(client, chrome_page):
+    page = chrome_page
+    sid = create(client)
+    chat = client.hub.controller(sid)
+    chat.agent.journal("user", text="Hello")
+    chat.agent.journal("assistant", text="Hi")
+    chat.mine()
+    start(page, client, sid)
+
+    def sizes():
+        page.wait_for("!!document.querySelector('#log .say')")
+        return page.eval("['#input', '#log .you > .text', '#log .say']"
+                         ".map(s => getComputedStyle(document.querySelector(s)).fontSize)")
+
+    def choose(px):
+        page.eval("void openSettings('appearance')")
+        control = ("[...dialog.querySelectorAll('select')]"
+                   ".find(s => s.ariaLabel === freehandI18n.translate('Font size'))")
+        page.wait_for(f"Boolean({control})")
+        page.eval(f"""(() => {{
+            const size = {control};
+            size.value = '{px}';
+            size.dispatchEvent(new Event('change', {{bubbles: true}}));
+            dialog.close();
+        }})()""")
+
+    assert sizes() == ["14px"] * 3
+    choose(22)
+    assert sizes() == ["22px"] * 3
+    before = page.eval("performance.timeOrigin")
+    page.call("Page.reload")
+    page.wait_for(f"performance.timeOrigin !== {before}")
+    assert sizes() == ["22px"] * 3
+    choose(14)
+    assert sizes() == ["14px"] * 3
+
+
 def test_overview_commits_shows_the_branch_and_settings_is_one_window(client, chrome_page):
     sid = create(client)
     cwd = client.hub.cwd
