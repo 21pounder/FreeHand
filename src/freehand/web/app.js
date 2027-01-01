@@ -1519,7 +1519,7 @@ function sentFileList(files, remove) {
   list.setAttribute("aria-label", "Attached files");
   for (const [i, file] of files.entries()) {
     const pill = el(remove ? "span" : "button", "sent-file");
-    if (!remove) { pill.type = "button"; pill.dataset.file = file.path; }
+    if (!remove) { pill.type = "button"; pill.dataset.file = fileHref(file.path); }
     pill.title = file.path;
     const type = el("span", "sent-file-type");
     type.innerHTML = fileIcon(file.name);
@@ -1596,6 +1596,10 @@ function userNode(ev, sent) {
   return node;
 }
 
+// The document endpoints interpret paths as links. Escape literal percent signs in filesystem names.
+const fileHref = (path) => path.replaceAll("%", "%25");
+const fileDisplayPath = (href) => href.replaceAll("%25", "%");
+
 // Keep the session with the click: opening a menu or waiting for the OS must not follow a later session switch.
 async function fileAction(sid, path, action) {
   try {
@@ -1639,7 +1643,7 @@ function fileClick(event) {
   if (!target) return;
   event.preventDefault();
   if (!view.session) { toast("Open a session to use this file."); return; }
-  const sid = view.session, path = target.dataset.file || target.dataset.path;
+  const sid = view.session, path = target.dataset.file || fileHref(target.dataset.path);
   if (event.type === "contextmenu" || target.classList.contains("file-more")) void fileMenu(target, sid, path);
   else if (target.matches("img.md-img")) viewPicture({ target });
   else previewFile(sid, path);
@@ -1825,7 +1829,7 @@ function showPictures(pictures, at) {
     if (desktop) stage.addEventListener("contextmenu", async (event) => {
       if (!loaded || event.target !== img) return;
       event.preventDefault();
-      const picture = img, current = pictures[at], { path } = current;
+      const picture = img, current = pictures[at], path = current.path && fileHref(current.path);
       const rows = [
         ["Copy image", () => copyPicture(picture), "", `${MOD}C`],
         ["Save image as…", () => savePicture(current), "", `${MOD}S`],
@@ -2760,7 +2764,9 @@ function previewIcon(name, label, action) {
 function previewFile(sid, path) {
   if (sid !== view.session) return;
   if (isImagePath(path)) {
-    void showPicture(authURL(`/api/sessions/${sid}/file?path=${encodeURIComponent(path)}`), baseName(path), path);
+    const displayPath = fileDisplayPath(path);
+    const url = authURL(`/api/sessions/${sid}/file?path=${encodeURIComponent(displayPath)}`);
+    void showPicture(url, baseName(displayPath), displayPath);
     return;
   }
   drawerRequest++;
@@ -2786,7 +2792,7 @@ function previewFile(sid, path) {
 
 function resolveMarkdownLinks(body, path) {
   // The server URL-decodes the link, but the document's folder is already a filesystem path.
-  const folder = path.slice(0, pathKey(path).lastIndexOf("/") + 1).replaceAll("%", "%25");
+  const folder = fileHref(path.slice(0, pathKey(path).lastIndexOf("/") + 1));
   for (const button of body.querySelectorAll(".file-link [data-file]")) {
     const href = button.dataset.file;
     if (/^(?:[a-z][a-z0-9+.-]*:|[/\\~])/i.test(href)) continue;
@@ -2820,9 +2826,10 @@ function drawFilePreview() {
     const item = el("span", "file-tab" + (t === tab ? " current" : ""));
     const select = el("button", "tab-name");
     select.innerHTML = fileIcon(t.path);
-    select.append(el("span", "file-name", baseName(t.path)));
+    const label = fileDisplayPath(t.path);
+    select.append(el("span", "file-name", baseName(label)));
     select.type = "button";
-    select.title = t.path;
+    select.title = label;
     select.setAttribute("role", "tab");
     select.id = `file-tab-${t.id}`;
     select.setAttribute("aria-controls", `file-preview-panel-${t.id}`);
@@ -2842,7 +2849,7 @@ function drawFilePreview() {
     });
     const close = el("button", "icon", "×");
     close.type = "button";
-    close.setAttribute("aria-label", `Close ${baseName(t.path)}`);
+    close.setAttribute("aria-label", `Close ${baseName(label)}`);
     close.addEventListener("click", () => {
       savePreviewScroll();
       fileTabs.splice(fileTabs.indexOf(t), 1);
@@ -2859,12 +2866,12 @@ function drawFilePreview() {
   const toolbar = el("div", "preview-toolbar");
   const files = previewIcon("folder", "Browse files", () => window.freehandWorkbench?.open("files"));
   const breadcrumb = el("div", "preview-breadcrumb");
-  const fullPath = tab.info?.path || tab.path;
+  const displayPath = fileDisplayPath(tab.path), fullPath = tab.info?.path || displayPath;
   breadcrumb.title = fullPath;
   const parent = baseName(fullPath.replaceAll("\\", "/").split("/").slice(0, -1).join("/"));
   if (parent && parent !== "/") breadcrumb.append(el("span", "preview-parent file-name", parent),
     el("span", "preview-separator", "›"));
-  const filename = el("span", "preview-filename file-name", baseName(tab.path));
+  const filename = el("span", "preview-filename file-name", baseName(displayPath));
   breadcrumb.append(filename);
   breadcrumb.addEventListener("contextmenu", (event) => {
     event.preventDefault(); void fileMenu(breadcrumb, tab.sid, tab.path);
@@ -2895,7 +2902,7 @@ function drawFilePreview() {
     panel.setAttribute("aria-labelledby", `file-tab-${tab.id}`);
     panel.setAttribute("role", "tabpanel");
     panel.tabIndex = 0;
-    panel.setAttribute("aria-label", baseName(tab.path));
+    panel.setAttribute("aria-label", baseName(displayPath));
     panel.setAttribute("aria-busy", String(tab.loading));
     if (tab.loading) panel.append(el("p", "lede", "Loading file…"));
     else if (tab.error) {
