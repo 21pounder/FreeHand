@@ -443,7 +443,8 @@
   addEventListener("freehand-session-created", (event) => {
     const { id, worktree } = event.detail;
     if (!worktree || !id) return;
-    view.nextWorktree = null;
+    // Another project may have its own choice by the time this session is created.
+    if (view.nextWorktree === worktree) view.nextWorktree = null;
     const setup = scripts.filter((s) => s.setup);
     // The user can switch conversations before setup starts or between scripts.
     setTimeout(guard(async () => {

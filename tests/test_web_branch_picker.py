@@ -166,6 +166,22 @@ def test_loading_project_does_not_offer_the_previous_projects_branches(projects)
     assert not page.exceptions
 
 
+def test_late_worktree_response_preserves_the_new_projects_choice(projects):
+    page, target = projects
+    choose_worktree(page, "feature/slow")
+    hold_requests(page, "path === '/api/sessions' && body")
+    page.eval("window.firstSession = createSession(); void 0")
+    page.wait_for("held.length === 1")
+    assert page.eval("held[0].body.worktree.branch") == "feature/slow"
+    page.eval(f"openFolder({target})")
+    page.wait_for(f"view.cwd === {target} && !view.opening")
+    page.wait_for(f"document.querySelector('{CHIP}:enabled:not([hidden])')?.textContent === 'main'")
+    choose_worktree(page, "feature/new")
+    assert page.eval("held[0].resolve({id:'earlier'}); firstSession") == "earlier"
+    assert page.eval("freehandNewSession()") == {"worktree": {"branch": "feature/new", "base": "main"}}
+    assert not page.exceptions
+
+
 def test_branch_picker_dismissal_search_reset_and_small_viewports(client, chrome_page):
     page = chrome_page
     many_branches(client.hub.cwd)
