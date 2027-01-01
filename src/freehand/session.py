@@ -1004,7 +1004,21 @@ def find(prefix: str) -> Path | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def _branch_record(line: bytes, src: Path, new: Path) -> dict[str, Any] | None:
+def _legacy_results(owner: Path) -> set[bytes]:
+    """Old branches copied the original journal verbatim. Verify inherited results against that journal."""
+    from freehand import export
+    journal = owner / "log" / "journal.jsonl"
+    try:
+        safepath.check_within(sessions_dir(), journal)
+        if osutil.is_link(journal) or not stat.S_ISREG(journal.lstat().st_mode):
+            return set()
+        with journal.open("rb") as lines:
+            return {line for line in lines if export.journal_kind(line) in (None, b"tool_result")}
+    except OSError:
+        return set()
+
+
+def _branch_record(line: bytes, src: Path, legacy: dict[Path, set[bytes]]) -> dict[str, Any] | None:
     """Only turn boundaries and Bash results matter for deciding which output files the branch keeps."""
     from freehand import export
     if export.journal_kind(line) not in (None, b"user", b"rewind", b"tool_result"):
@@ -1022,10 +1036,30 @@ def _branch_record(line: bytes, src: Path, new: Path) -> dict[str, Any] | None:
     if not isinstance(event.get("output"), str):
         return None
     path = Path(event["output"])
-    if path.parent != src / "log" / "outputs" or not re.fullmatch(r"t[0-9]+_c[0-9]+\.txt", path.name):
+    if len(path.parents) < 3 or not re.fullmatch(r"t[0-9]+_c[0-9]+(?:_[0-9]+)*\.txt", path.name):
         return None
-    event["output"] = str(new / "log" / "outputs" / path.name)
+    owner = path.parents[2]
+    if path.parent != owner / "log" / "outputs":
+        return None
+    if owner != src:
+        if owner.parent != sessions_dir() or not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", owner.name):
+            return None
+        if owner not in legacy:
+            legacy[owner] = _legacy_results(owner)
+        if line not in legacy[owner]:
+            return None
     return event
+
+
+def _branch_output(new: Path, path: Path, sources: dict[Path, Path]) -> Path:
+    # A legacy branch and its parent can both have a Bash result with the same turn and call number.
+    dest = new / "log" / "outputs" / path.name
+    suffix = 0
+    while dest in sources and sources[dest] != path:
+        suffix += 1
+        dest = dest.with_name(f"{path.stem}_{suffix}.txt")
+    sources[dest] = path
+    return dest
 
 
 def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn: int = 0) -> dict[str, str]:
@@ -1041,6 +1075,8 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
             return {}
         journal = contextlib.nullcontext(())
     copied = {}
+    legacy = {}
+    sources = {}
     tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     try:
         with journal as lines, tmp.open("wb") as out:
@@ -1048,10 +1084,11 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
             for line in lines:
                 if not line.endswith(b"\n"):
                     break
-                event = _branch_record(line, src, new)
+                event = _branch_record(line, src, legacy)
                 if event is not None:
                     records.append(event)
                     if event.get("kind") == "tool_result":
+                        event["output"] = str(_branch_output(new, Path(event["output"]), sources))
                         line = (json.dumps(event) + "\n").encode()
                 out.write(line)
             if rewind_users is not None:
@@ -1062,9 +1099,9 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
             if event.get("kind") != "tool_result":
                 continue
             dest = Path(event["output"])
-            path = src / "log" / "outputs" / dest.name
+            path = sources[dest]
             try:
-                safepath.check_within(src, path)
+                safepath.check_within(sessions_dir(), path)
                 if not osutil.is_link(path) and stat.S_ISREG(path.lstat().st_mode):
                     dest.parent.mkdir(exist_ok=True)
                     shutil.copyfile(path, dest)
