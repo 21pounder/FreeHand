@@ -619,9 +619,13 @@ class Workbench:
                 except UnicodeError:
                     patch = "Binary file. Open the file preview instead."
             else:
+                paths = [path]
+                if staged and data.get("from"):
+                    # Git needs both sides of a rename to compare the contents instead of showing a new file.
+                    paths.append(str(git_entry(root, data["from"]).relative_to(root)))
                 patch = read_git(root, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv",
                                  "--no-color", "--ignore-submodules=dirty", *(["--cached"] if staged else []),
-                                 "--", path)
+                                 "--", *paths)
             return {"patch": patch[:400_000], "cut": len(patch) > 400_000, "path": path}
         if action == "terminals":
             return {"items": [t.read(int(data.get("after") or 0)) for t in self.terminals.values()

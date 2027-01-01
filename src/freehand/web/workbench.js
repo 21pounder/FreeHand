@@ -726,6 +726,7 @@
           const show = async (file, staged = file.worktree === " ") => {
             const id = ++patchRequest;
             const diff = await request("git-diff", { path: file.path, staged: staged ? "1" : "0",
+              from: staged && file.index === "R" ? file.from : "",
               untracked: file.index === "?" ? "1" : "0" }, sid);
             if (id !== patchRequest || !active(list)) return;
             // coloured as the conversation's diffs are, and opened with the file rather than below the fold
