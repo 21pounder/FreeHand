@@ -1026,3 +1026,47 @@ def test_git_names_an_untracked_file_as_a_person_would_and_offers_the_commit_onc
     chrome_page.wait_for(f"{commit}?.classList.contains('ink')")
     assert chrome_page.eval("document.querySelector('.git-files .git-st').textContent") == "A"
     assert not chrome_page.exceptions
+
+
+def test_resetting_unsupported_key_frees_the_restored_defaults(client, chrome_page):
+    page = chrome_page
+    page.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+        localStorage.setItem('freehand.keybindings', JSON.stringify({
+          settings: 'Mod+K', switcher: 'Mod+N', new: 'Mod+]', sidebar: 'Alt+9'
+        }));
+        window.freehandDesktop = {platform: 'win32', setShortcuts: async keys => { window.menuKeys = keys; }};
+    """})
+    start(page, client, create(client))
+    assert page.eval("recall('freehand.keybindings', {})") == {'sidebar': 'Alt+9'}
+    assert page.eval("[menuKeys.new, menuKeys.switcher, menuKeys.settings]") == ['Mod+N', 'Mod+K', 'Mod+,']
+    assert page.eval("new Set(Object.values(menuKeys)).size === Object.keys(menuKeys).length")
+
+
+def test_saved_menu_bindings_preserve_swaps_but_not_duplicates_or_reserved_keys(client, chrome_page):
+    page = chrome_page
+    page.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+        localStorage.setItem('freehand.keybindings', JSON.stringify({
+          new: 'Mod+K', settings: 'Mod+Q', sidebar: 'Alt+9', tasks: 'Alt+9', files: 'Alt+2', git: 'Alt+1'
+        }));
+        window.freehandDesktop = {platform: 'win32', setShortcuts: async keys => { window.menuKeys = keys; }};
+    """})
+    start(page, client, create(client))
+    assert page.eval("recall('freehand.keybindings', {})") == {'sidebar': 'Alt+9', 'files': 'Alt+2', 'git': 'Alt+1'}
+    assert page.eval("[menuKeys.new, menuKeys.settings, menuKeys.tasks]") == ['Mod+N', 'Mod+,', 'Alt+4']
+    assert page.eval("new Set(Object.values(menuKeys)).size === Object.keys(menuKeys).length")
+
+
+def test_unsupported_shortcut_does_not_block_the_next_menu_update(client, chrome_page):
+    page = chrome_page
+    page.call("Page.addScriptToEvaluateOnNewDocument", {"source": """
+        window.freehandDesktop = {platform: 'linux', setShortcuts: async keys => { window.menuKeys = keys; }};
+    """})
+    start(page, client, create(client))
+    page.eval("void openSettings('shortcuts')")
+    page.wait_for("Boolean(dialog.querySelector('.keys-button'))")
+    page.eval("""dialog.querySelectorAll('.keys-button')[1].click();
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: ']', code: 'BracketRight', ctrlKey: true}))""")
+    assert page.eval("recall('freehand.keybindings', {})") == {}
+    page.eval("""dialog.querySelector('.keys-button').click();
+        document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Y', ctrlKey: true, shiftKey: true}))""")
+    assert page.eval("[menuKeys.new, menuKeys.switcher]") == ["Mod+Shift+Y", "Mod+K"]

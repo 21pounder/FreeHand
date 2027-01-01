@@ -20,6 +20,18 @@
     const hint = $("new").querySelector("kbd");
     if (hint) hint.textContent = keys.new.replace("Mod+", MOD);
   };
+  function cleanShortcuts(allowed) {
+    const saved = recall("freehand.keybindings", {});
+    const reset = new Set(Object.keys(saved).filter(id => !Object.hasOwn(defaultKeys, id) || !allowed(saved[id])));
+    // Restoring one default can displace another shortcut, whose own default may also have been reused.
+    for (const id of reset) {
+      delete saved[id];
+      for (const [other, key] of Object.entries(saved)) {
+        if (key === defaultKeys[id]) reset.add(other);
+      }
+    }
+    if (reset.size) keep("freehand.keybindings", saved);
+  }
   let selected = "files";
   // a commit message being written outlives the Git panel being drawn again (a stage, an unstage, a refresh), one per
   // repository; it is let go once committed
@@ -2796,6 +2808,7 @@
             if (e.key === "Escape") { bind.textContent = pretty(bindings[id] || fallback); return; }
             const combo = chord(e);
             if (!(e.altKey || e.ctrlKey || e.metaKey) || e.key.length !== 1
+              || (desktop?.setShortcuts && !supportedKey(combo))
               || ["Mod+Q", "Mod+W", "Mod+R", "Mod+L", "Mod+T", "Mod+C", "Mod+V", "Mod+X", "Mod+Z", "Mod+A"]
                 .includes(combo)
               || Object.entries({ ...defaultKeys, ...bindings }).some(([k, v]) => k !== id && v === combo)) {
@@ -2888,6 +2901,9 @@
     },
   };
 
+  // Match the accelerator syntax accepted by the desktop set-shortcuts handler.
+  const supportedKey = (key) => typeof key === "string" && key.includes("+")
+    && /^(?:Mod\+)?(?:Alt\+)?(?:Shift\+)?[A-Z0-9,./;`=-]$/.test(key);
   function chord(e) {
     const key = /^Key[A-Z]$/.test(e.code || "") ? e.code.slice(3)
       : /^Digit[0-9]$/.test(e.code || "") ? e.code.slice(5) : e.key.toUpperCase();
@@ -3097,5 +3113,17 @@
     updateConnectionChecks();
     if (view.drawer === "workbench" && selected === "tasks") void open(selected);
   });
+  if (desktop?.setShortcuts) {
+    // One unsupported binding saved by an older version would still block every subsequent menu update.
+    const saved = recall("freehand.keybindings", {});
+    const reserved = ["Mod+Q", "Mod+W", "Mod+R", "Mod+L", "Mod+T", "Mod+C", "Mod+V", "Mod+X", "Mod+Z", "Mod+A"];
+    // Unchanged defaults take priority. Preserve valid swaps and let cleanShortcuts cascade any resets.
+    const used = new Set(Object.entries(defaultKeys).filter(([id]) => !Object.hasOwn(saved, id)).map(([, key]) => key));
+    cleanShortcuts(key => {
+      if (!supportedKey(key) || reserved.includes(key) || used.has(key)) return false;
+      used.add(key);
+      return true;
+    });
+  }
   syncKeys();
 })();
