@@ -413,6 +413,29 @@ def test_settings_does_not_disable_the_files_panel_and_can_be_reopened(daily, cl
     daily.wait_for("$('drawer-body').textContent.includes('File panel still works after Settings')", timeout=3)
 
 
+@pytest.mark.parametrize("submit", ["send", "escape-enter", "enter"])
+def test_new_command_preserves_the_new_conversation_draft(daily, submit):
+    sid = daily.eval("view.session")
+    click(daily, "#new")
+    daily.call("Input.insertText", {"text": "Keep my unsent release checklist"})
+    daily.wait_for("recall('freehand.drafts', {})[draftKey()] === 'Keep my unsent release checklist'")
+    daily.eval(f"openSession({json.dumps(sid)})")
+    daily.wait_for(f"view.session === {json.dumps(sid)} && document.activeElement === input")
+    daily.eval("input.select()")
+    daily.call("Input.insertText", {"text": "/new"})
+    daily.wait_for("view.popupItems[0]?.key === '/new'")
+    if submit == "send":
+        click(daily, "#send")
+    else:
+        if submit == "escape-enter":
+            key(daily, "Escape")
+        key(daily, "Enter")
+    daily.wait_for("view.session === null")
+    assert daily.eval("input.value") == "Keep my unsent release checklist"
+    daily.wait_for(f"!recall('freehand.drafts', {{}})[{json.dumps(sid)}]")
+    assert daily.eval("recall('freehand.drafts', {})[draftKey()]") == "Keep my unsent release checklist"
+
+
 @pytest.mark.parametrize("width,theme,language", [(1440, "light", "en"), (1000, "dark", "en"), (390, "dark", "zh")])
 def test_daily_round_trip_preserves_each_draft_and_attachment(client, chrome_page, width, theme, language):
     first, second = wb.create(client), wb.create(client, True)

@@ -3064,8 +3064,8 @@ function commandPalette() {
           ...(matches("New conversation Start without a project") ? [{ label: "New conversation",
             detail: "Start without a project", run: () => newConversation() }] : []),
           ...(window.freehandWorkbench?.actions() || []).filter((a) => matches(a.label + " " + a.detail)),
-          ...COMMANDS.filter(([name, desc]) => matches(name + " " + desc)).map(([name, detail]) => ({
-            label: name, detail, hint: name === "/new" ? `${MOD}N` : "", run: () => runCommand(name),
+          ...COMMANDS.filter(([name, desc]) => matches(name + " " + desc)).map(([name, detail, run]) => ({
+            label: name, detail, hint: name === "/new" ? `${MOD}N` : "", run,
           })),
         ]],
       ];
@@ -5793,11 +5793,8 @@ async function send(mode = "steer") {
   notice("");
   hidePopup();
   if (text.startsWith("!")) return runShell(text);
-  if (input.value.startsWith("/")) {                 // " /like this" goes to the model as it is
-    const ran = runCommand(text);
-    if (ran === "ran") { setInput(""); grow(); return; }
-    if (ran === "unknown") return;
-  }
+  // " /like this" goes to the model as it is.
+  if (input.value.startsWith("/") && submitCommand(text) !== "message") return;
   // nothing to send it with yet: the way to connect comes first, before any question about the folder, and what
   // was written stays where it is
   if (!view.session && view.overview && view.overview.ready === false) {
@@ -6012,10 +6009,16 @@ const COMMANDS = [
 
 // "ran", "unknown" (said so, the text stays in the input), or "message": a command that is a message (the server
 // puts in its text), or a path such as /usr/local/bin, sent as it is.
-function runCommand(text) {
+function submitCommand(text) {
   const name = text.split(/\s/)[0];
   const found = COMMANDS.find((c) => c[0] === name);
-  if (found) { found[2](text.slice(name.length).trim()); return "ran"; }
+  if (found) {
+    // /new saves this composer and restores another draft as soon as it runs.
+    setInput("");
+    grow();
+    found[2](text.slice(name.length).trim());
+    return "ran";
+  }
   if (view.commands.some((c) => `/${c.name}` === name.toLowerCase())) return "message";
   if (name.slice(1).includes("/") || name === "/") return "message";
   const near = [...COMMANDS.map((c) => c[0]), ...view.commands.map((c) => `/${c.name}`)]
