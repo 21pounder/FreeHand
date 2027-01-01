@@ -246,6 +246,29 @@ def test_slow_file_suggestions_cannot_return_after_the_person_moves_on(daily, cl
     assert daily.eval("input.value") == before
 
 
+@pytest.mark.parametrize("action", ["complete", "end", "select"])
+def test_file_completion_preserves_the_draft_after_the_mention(daily, client, action):
+    (client.hub.cwd / "analysis.md").write_text("")
+    suffix = " and keep all public APIs unchanged."
+    daily.eval("input.select()")
+    daily.call("Input.insertText", {"text": suffix})
+    key(daily, "Home")
+    daily.call("Input.insertText", {"text": "Review @analys"})
+    daily.wait_for("view.popupItems.some(item => item.key === 'analysis.md')")
+    if action == "end":
+        key(daily, "End")
+        daily.wait_for("$('popup').hidden")
+    if action == "select":
+        # Accept before the browser has delivered selectionchange.
+        daily.eval("input.setSelectionRange(0, input.selectionStart); "
+                   "input.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}))")
+    else:
+        key(daily, "Tab")
+    expected = "Review analysis.md " if action == "complete" else "Review @analys"
+    assert daily.eval("input.value") == expected + suffix
+    assert daily.eval("$('popup').hidden")
+
+
 def test_add_dir_and_remove_dir_change_the_web_file_picker(daily, client):
     reference = client.hub.cwd.parent / "reference"
     reference.mkdir()
