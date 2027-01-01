@@ -67,6 +67,7 @@ without a desktop the address is copied instead. With `/mouse` off, clicks belon
 | Key | What it does |
 |---|---|
 | Enter | send; while the model works, the message is delivered at its next step |
+| Ctrl-X Ctrl-S | while the model works, stop the turn and send waiting messages and the current draft now |
 | ↑, ↓ | go through what you sent; past the newest, back to what you were typing |
 | ↑ on an empty input, while the model works | take back the last queued message before the model reads it; an answer goes back to its question |
 | F2 | leave a question for your draft, and come back to it. A question opens by itself, your draft kept: Enter or its number takes a choice, ↑/↓ move, the last row is the one to type on, ←/→ or Tab change question, Esc declines them all. A click on a choice answers. [`keys.answer`](config.md#interface) changes the key |
