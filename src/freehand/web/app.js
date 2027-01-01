@@ -4824,11 +4824,13 @@ function keepDraft() {
   draftReady = true;
   window.freehandSuggestions?.draftChanged();
   const key = draftKey(), had = hasDraft(key);
-  if ((drafts[key] || "") !== input.value) {
+  // A recalled message is only a preview until edited, including by commands that insert paths.
+  const text = backlog.at >= 0 && input.value === backlog.preview ? backlog.draft : input.value;
+  if ((drafts[key] || "") !== text) {
     draftsTouched.delete(key);  // Several edits can share a save timer.
     draftsTouched.add(key);
   }
-  if (input.value) drafts[key] = input.value; else delete drafts[key];
+  if (text) drafts[key] = text; else delete drafts[key];
   if (view.images.length || pendingAttachments().some((r) => r.image)) draftImages[key] = view.images;
   else delete draftImages[key];
   if (view.files.length || pendingAttachments().some((r) => !r.image)) draftFiles[key] = view.files;
@@ -5193,6 +5195,7 @@ function appendSent(browse, sent) {
 }
 function showBacklog() {
   setInput(backlog.at < 0 ? backlog.draft : backlog.list[backlog.at]);
+  backlog.preview = input.value;
   grow();
 }
 async function olderInputs(browse) {

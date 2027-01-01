@@ -165,6 +165,37 @@ def test_markdown_links_decode_once_inside_a_literal_percent_folder(preview):
     assert page.eval("activeFile.data.path") == str(folder.resolve() / "a%20b.txt")
 
 
+def test_csv_row_numbers_scroll_with_their_data_below_the_fixed_header(preview):
+    page, _, cwd = preview
+    (cwd / "data.csv").write_text('a,b\n' + 'foo,bar\n"two\nlines",baz\n' * 40)
+    page.eval("previewFile(view.session, 'data.csv')")
+    page.wait_for("!!document.querySelector('.data-table')")
+
+    def positions(fraction):
+        # Use the rendered height because quoted newlines make alternate rows taller.
+        return page.eval("""(fraction => {
+          const table = document.querySelector('.data-table'), [header, ...rows] = table.rows;
+          table.closest('.file-preview').scrollTop = table.offsetHeight * fraction;
+          const top = cell => cell.getBoundingClientRect().top;
+          const detached = rows.filter(row => top(row.cells[0]) !== top(row.cells[1]));
+          return [[...header.cells].map(top), top(rows[0].cells[1]), detached.map(row => row.rowIndex)];
+        })""" + f"({fraction})")
+
+    heads, first, detached = positions(0.25)
+    assert heads == [heads[0]] * 3 and first < heads[0]
+    assert not detached
+    for fraction in (0.5, 1):
+        pinned, current, detached = positions(fraction)
+        assert pinned == heads
+        assert not detached
+        assert current < first
+    assert positions(0.25) == [heads, first, []]
+    assert page.eval("""(() => {
+      const header = document.querySelector('.data-table').rows[0].cells[1], box = header.getBoundingClientRect();
+      return document.elementFromPoint(box.left + 12, box.top + box.height / 2) === header;
+    })()""")
+
+
 def test_preview_default_and_context_actions(preview, launches):
     page, sid, cwd = preview
     # Sent attachments use the same keyboard-accessible entry point as reply file links.

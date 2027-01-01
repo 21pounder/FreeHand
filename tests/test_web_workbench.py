@@ -240,6 +240,35 @@ def test_more_terminals_than_fit_keep_the_one_in_use_in_sight_and_show_no_scroll
     assert not chrome_page.exceptions
 
 
+def test_terminal_cursor_follows_focus_without_new_output(client, chrome_page):
+    page = chrome_page
+    start(page, client, create(client))
+    # Use the dock's own input and renderer, without a shell racing the focus changes.
+    colors = page.eval(r"""(() => {
+        const dock = $('termdock'), keys = dock.querySelector('.term-input');
+        dock.hidden = false;
+        const screen = new FreehandTerminal.Screen(2, 20);
+        screen.write('\x1b[38;2;210;180;90;48;2;65;43;21mAB\r');
+        FreehandTerminal.render(screen, dock.querySelector('.terminal-screen'));
+        const cell = dock.querySelector('.cursor');
+        const read = node => {
+            const style = getComputedStyle(node);
+            return [style.color, style.backgroundColor, style.outlineStyle];
+        };
+        keys.focus();
+        const block = read(cell);
+        input.focus();
+        const outline = read(cell), neighbor = read(cell.nextSibling);
+        keys.focus();
+        return [block, outline, neighbor, read(cell)];
+    })()""")
+    fg, bg = "rgb(210, 180, 90)", "rgb(65, 43, 21)"
+    block, outline, neighbor, refocused = colors
+    assert block == refocused == [bg, fg, "none"]
+    assert outline == [fg, "rgba(0, 0, 0, 0)", "solid"]
+    assert neighbor == [fg, bg, "none"]
+
+
 def test_terminal_fits_once_when_scrollbars_take_up_room(client, chrome_page):
     page = chrome_page
     start(page, client, create(client))
