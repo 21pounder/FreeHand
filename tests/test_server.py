@@ -1048,6 +1048,35 @@ def test_a_branch_keeps_command_output_after_the_original_is_deleted(project):
         assert b"12 tests passed" in project.raw(branch + suffix)[1]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows byte-range locks prevent reads")
+def test_a_locked_bash_output_does_not_prevent_branching(project):
+    import msvcrt
+
+    srv = FakeResponses([[call("bash", 1, command="echo first"), call("bash", 2, command="echo second")],
+                         [say("Done.")]])
+    try:
+        session.save_setting("api_base", srv.url)
+        session.set_trust(project.hub.cwd, True)
+        sid = project.request("/api/sessions", {})[1]["id"]
+        at = f"/api/sessions/{sid}"
+        assert project.request(at + "/message", {"text": "Run both commands."})[0] == 200
+        wait_until(lambda: not project.hub.controller(sid).busy, what="the turn")
+        first, second = sorted((session.sessions_dir() / sid / "log" / "outputs").glob("*.txt"))
+        with first.open("r+b") as locked:
+            msvcrt.locking(locked.fileno(), msvcrt.LK_NBLCK, 1)
+            status, made = project.request(at + "/branch", {"n": 0})
+            assert status == 200
+    finally:
+        srv.close()
+
+    branch = session.sessions_dir() / made["id"]
+    assert (branch / "transcript.json").is_file()
+    assert not (branch / "log" / "outputs" / first.name).exists()
+    assert (branch / "log" / "outputs" / second.name).read_bytes() == second.read_bytes()
+    history = project.request(f"/api/sessions/{made['id']}")[1]["history"]
+    assert [e["output"] for e in history if e.get("name") == "bash"] == ["", "second"]
+
+
 def test_a_branch_does_not_inherit_a_journal_line_caught_mid_write(project):
     srv = FakeResponses([[say("One.")], [say("Another answer.")]])
     try:

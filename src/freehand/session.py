@@ -1069,6 +1069,11 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
                     shutil.copyfile(path, dest)
             except (FileNotFoundError, safepath.OutsideRoot):
                 pass                                # cleanup may already have removed an old output
+            except PermissionError as exc:
+                # A Windows lock can deny opening the source or interrupt a read after the copy has started.
+                if not osutil.WINDOWS or exc.filename not in (None, str(path)):
+                    raise
+                dest.unlink(missing_ok=True)
         os.replace(tmp, target)
     finally:
         tmp.unlink(missing_ok=True)
