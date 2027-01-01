@@ -1048,6 +1048,28 @@ def test_a_branch_keeps_command_output_after_the_original_is_deleted(project):
         assert b"12 tests passed" in project.raw(branch + suffix)[1]
 
 
+def test_branch_sends_its_own_full_output_path_after_deleting_the_original(project):
+    srv = FakeResponses([[call("bash", 1, command="cat report.txt")], [say("Done.")], [say("OK.")]])
+    try:
+        (project.hub.cwd / "report.txt").write_text("x" * 50000)
+        session.save_setting("api_base", srv.url)
+        session.set_trust(project.hub.cwd, True)
+        sid = project.request("/api/sessions", {})[1]["id"]
+        at = f"/api/sessions/{sid}"
+        assert project.request(at + "/message", {"text": "Read the report."})[0] == 200
+        wait_until(lambda: not project.hub.controller(sid).busy, what="the turn")
+        status, made = project.request(at + "/branch", {"n": 0})
+        assert status == 200
+        copied, = (session.sessions_dir() / made["id"] / "log" / "outputs").glob("*.txt")
+        assert project.request(at + "/delete", {})[0] == 200
+        assert project.request(f"/api/sessions/{made['id']}/message", {"text": "Continue."})[0] == 200
+        wait_until(lambda: len(srv.requests) == 3, what="the branch request")
+        result = next(i for i in srv.requests[2]["input"] if i.get("type") == "function_call_output")
+        assert f"full output: {copied}]…" in result["output"]
+    finally:
+        srv.close()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows byte-range locks prevent reads")
 def test_a_locked_bash_output_does_not_prevent_branching(project):
     import msvcrt

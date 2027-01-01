@@ -1028,9 +1028,9 @@ def _branch_record(line: bytes, src: Path, new: Path) -> dict[str, Any] | None:
     return event
 
 
-def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn: int = 0) -> None:
+def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn: int = 0) -> dict[str, str]:
     """Copy whole records only: a trailing line caught mid-write would join the next record written in the branch.
-    Keep the command output for the turns the branch shows, even if the original session is later trashed."""
+    Return the paths of copied outputs so the transcript can point to the same files as the journal."""
     from freehand import export
     target = new / "log" / "journal.jsonl"
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -1038,8 +1038,9 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
         journal = (src / "log" / "journal.jsonl").open("rb")
     except FileNotFoundError:
         if rewind_users is None:
-            return
+            return {}
         journal = contextlib.nullcontext(())
+    copied = {}
     tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp")
     try:
         with journal as lines, tmp.open("wb") as out:
@@ -1067,6 +1068,7 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
                 if not osutil.is_link(path) and stat.S_ISREG(path.lstat().st_mode):
                     dest.parent.mkdir(exist_ok=True)
                     shutil.copyfile(path, dest)
+                    copied[str(path)] = str(dest)
             except (FileNotFoundError, safepath.OutsideRoot):
                 pass                                # cleanup may already have removed an old output
             except PermissionError as exc:
@@ -1075,8 +1077,35 @@ def copy_journal(src: Path, new: Path, *, rewind_users: int | None = None, turn:
                     raise
                 dest.unlink(missing_ok=True)
         os.replace(tmp, target)
+        return copied
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def branch_items(items: list[dict[str, Any]], copied: dict[str, str]) -> list[dict[str, Any]]:
+    """Redirect Bash truncation notices in tool results without editing the live session's items."""
+    if not copied:
+        return list(items)
+    notice = re.compile(r"(…\[\d+ (?:chars truncated|bytes omitted here); full output: )([^\n]+?)\]…")
+
+    def redirect(item: dict[str, Any]) -> dict[str, Any]:
+        key = "output" if item.get("type") == "function_call_output" else "content"
+        text = item.get(key)
+        if isinstance(text, str) and "; full output: " in text:
+            text = notice.sub(lambda m: m[1] + copied.get(m[2], m[2]) + "]…", text)
+            return {**item, key: text}
+        return item
+
+    result = []
+    for item in items:
+        if item.get("type") == "function_call_output" or item.get("role") == "tool":
+            item = redirect(item)
+        elif item.get("role") == "user" and isinstance(item.get("content"), list):
+            blocks = [redirect(b) if isinstance(b, dict) and b.get("type") == "tool_result" else b
+                      for b in item["content"]]
+            item = {**item, "content": blocks}
+        result.append(item)
+    return result
 
 
 def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict[str, Any]] | None = None,
@@ -1102,7 +1131,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
         meta = json.loads(osutil.read_text((d / ".state" / "meta.json")))
     except (FileNotFoundError, ValueError):
         pass
-    copy_journal(d, new, rewind_users=rewind_users, turn=meta.get("turn", 0))
+    copied = copy_journal(d, new, rewind_users=rewind_users, turn=meta.get("turn", 0))
     if messages is None:
         try:
             messages = json.loads(osutil.read_text((d / "messages.json")))
@@ -1115,7 +1144,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     copy = Agent(new)                               # writes the transcript with its hash and last good copy
     copy.log_to_stderr = False
     copy.start()
-    copy.items = list(items)
+    copy.items = branch_items(items, copied)
     copy.save_transcript()
     copy.save_meta()
     title = src.get("title") or "Untitled"

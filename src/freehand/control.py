@@ -1358,7 +1358,7 @@ class Controller:
             if (self.dir / name).is_dir():
                 shutil.copytree(self.dir / name, d / name)
         rewind_users = n + 1 if n + 1 < len(shown) else None
-        session.copy_journal(self.dir, d, rewind_users=rewind_users, turn=self.agent.meta.get("turn", 0))
+        copied = session.copy_journal(self.dir, d, rewind_users=rewind_users, turn=self.agent.meta.get("turn", 0))
         session._atomic_write_json(d / "messages.json", kept)
         (d / ".state").mkdir(exist_ok=True)
         meta = {**self.agent.meta, "status": "idle", "finish_summary": None}
@@ -1366,7 +1366,7 @@ class Controller:
         copy = Agent(d)                                    # writes the transcript with its hash and last good copy
         copy.log_to_stderr = False
         copy.start()
-        copy.items = items
+        copy.items = session.branch_items(items, copied)
         copy.save_transcript()
         copy.save_meta()
         title = session.info(self.dir).get("title") or "Untitled"

@@ -90,6 +90,25 @@ def test_fork_copies_only_recorded_bash_outputs_and_survives_missing_files(tmp_p
     assert "first result" in session.export_markdown(nested)
 
 
+def test_fork_updates_truncation_paths_only_in_copied_tool_results(tmp_path):
+    original = session.create(tmp_path, interactive=True)
+    agent = Agent(original)
+    path = agent.out_path(1)
+    path.write_bytes(b"$ cat report\nfull report\n")
+    agent.journal("tool_result", tool="bash", output=str(path), exit_code=0)
+    marker = f"…[123 chars truncated; full output: {path}]…"
+    items = [{"role": "user", "content": marker}, {"role": "tool", "content": marker},
+             {"role": "user", "content": [{"type": "tool_result", "content": marker}]}]
+    before = json.dumps(items)
+    branch = session.fork(original, items=items)
+    copied = branch / "log" / "outputs" / path.name
+    expected = marker.replace(str(path), str(copied))
+    assert json.dumps(items) == before
+    user, tool, blocks = session._transcript_items(branch)
+    assert user["content"] == marker
+    assert tool["content"] == blocks["content"][0]["content"] == expected
+
+
 def test_rewind_to_start_discards_all_previous_turns(tmp_path):
     d = session.create(tmp_path, interactive=True)
     agent = Agent(d)
