@@ -171,6 +171,21 @@ def test_missing_project_subfolder_on_base_does_not_create_a_branch(client, subf
     assert not git(subfolder, "branch", "--list", "fh/ui")
 
 
+@pytest.mark.parametrize("folder", [".", "apps/ui"])
+def test_new_worktree_accepts_a_project_path_typed_in_another_case(client, folder):
+    root = client.hub.cwd
+    repo(root)
+    (root / "apps" / "ui").mkdir(parents=True)
+    (root / "apps" / "ui" / "a.txt").write_text("inner\n")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "add ui")
+    typed = root.with_name(root.name.upper()) / folder
+    if not typed.exists():
+        pytest.skip("the file system tells upper and lower case apart")
+    work = gitflow.new_worktree(typed, "fh/case")
+    assert work == gitflow.git_root(work) / folder
+
+
 def test_project_scripts_are_the_persons_and_run_in_a_terminal(client):
     cwd = client.hub.cwd
     status, saved = post(client, "scripts", None, folder=str(cwd),

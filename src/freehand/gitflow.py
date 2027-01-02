@@ -249,7 +249,8 @@ def new_worktree(project: Path, branch: str, base: str = "") -> Path:
     if base:
         require(not base.startswith("-"), "Invalid base branch.")
         git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}")
-    folder = project.resolve().relative_to(root)
+    # Git spells this folder as it is on disk. The path the person typed can differ in case or Unicode form on macOS.
+    folder = Path(read_git(project, "rev-parse", "--show-prefix", names=[]).rstrip("\n"))
     if folder.parts:
         # Check before creating either the branch or the worktree. The base may predate the project folder.
         entry = read_git(root, "ls-tree", "-d", base or "HEAD", "--", folder.as_posix(), names=[])
