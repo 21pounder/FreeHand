@@ -24,7 +24,7 @@ from typing import Any, Callable, NamedTuple
 from freehand import attachments, btw, export, hooks, inputs, questions, rewinds, session, suggestions, ui
 from freehand.runtime import imagefiles, osutil
 from freehand.runtime.agent import Agent, Cancelled, Resume, SessionBusy, image_part
-from freehand.snapshots import SnapshotError, Snapshots
+from freehand.snapshots import SnapshotError, Snapshots, StalePreview
 
 OUTPUT_MAX = 20000            # characters of a command's output sent to an interface; the whole is in the session
 TAIL_EVERY_S = 0.2            # how often a running command's output file is read for the interface
@@ -1431,11 +1431,12 @@ class Controller:
                 or not self.snaps.has_checkpoint(record["commit"])):
             return {"files": [], "off": self.snaps.disabled or "No saved file checkpoint for this message."}
         try:
-            return {"files": self.snaps.preview_restore_to(record["commit"])}
+            files, revision = self.snaps.preview_rewind(record["commit"])
+            return {"files": files, "revision": revision} if files else {"files": []}
         except SnapshotError as exc:
             return {"files": [], "off": str(exc)}
 
-    def rewind(self, n: int, what: str, force: bool = False) -> dict[str, Any]:
+    def rewind(self, n: int, what: str, force: bool = False, revision: str | None = None) -> dict[str, Any]:
         """Back to before the person's message number *n*: the "conversation", the "code", or "both". Returns the
         message's text, for the input, and the files whose changes by someone else *force* overwrote (put_back()
         restores them)."""
@@ -1458,10 +1459,15 @@ class Controller:
         if (code and record and record.get("commit") and not self.snaps.disabled
                 and self.snaps.has_checkpoint(record["commit"])):
             try:
-                changes = self.snaps.restore_to(record["commit"], require_end=True, force=force)
+                changes = self.snaps.restore_to(record["commit"], require_end=True, force=force,
+                                                revision=revision, require_preview=True)
                 overwritten = self.snaps.overwritten[1] if self.snaps.overwritten else []
+            except StalePreview:
+                raise
             except SnapshotError as exc:
                 raise ControlError(f"The files could not be restored: {exc}") from None
+        elif code and revision is not None:
+            raise ControlError("The checkpoint is no longer available. Review the conversation and try again.")
         if not talk and not changes:
             raise ControlError("The files have not changed since this message.")
         exact = True

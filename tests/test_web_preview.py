@@ -123,6 +123,48 @@ def test_markdown_preview_resolves_links_relative_to_the_document(preview):
     assert page.eval("activeFile.data.path") == str(cwd.resolve() / "notes.md")
 
 
+def test_files_preserves_literal_percent_escapes_in_previews_and_downloads(preview):
+    page, sid, cwd = preview
+    (cwd / "report final.txt").write_text("space")
+    (cwd / "report%20final.txt").write_text("literal")
+    page.eval("freehandWorkbench.open('files')")
+    row = ("[...document.querySelectorAll('.file-row .file-name')]"
+           ".find(b => b.textContent === 'report%20final.txt')")
+    page.wait_for(f"Boolean({row})")
+    page.eval(f"{row}.click()")
+    page.wait_for("activeFile?.data?.kind === 'text'")
+    assert page.eval("activeFile.data.text") == "literal"
+    assert page.eval("document.querySelector('.tab-name').textContent") == "report%20final.txt"
+    downloads = cwd / "downloads"
+    downloads.mkdir()
+    page.call("Browser.setDownloadBehavior", {"behavior": "allow", "downloadPath": str(downloads)})
+    page.eval("document.querySelector('[aria-label=\"Browse files\"]').click()")
+    page.wait_for(f"Boolean({row})")
+    page.eval(f"{row}.dispatchEvent(new MouseEvent('contextmenu', {{bubbles:true, cancelable:true}}))")
+    menu_item(page, "Download")
+    saved = downloads / "report%20final.txt"
+    wait_until(lambda: saved.is_file() and saved.stat().st_size == len(b"literal"), what="literal filename download")
+    assert saved.read_bytes() == b"literal"
+
+
+def test_markdown_links_decode_once_inside_a_literal_percent_folder(preview):
+    page, sid, cwd = preview
+    folder = cwd / "docs%20old"
+    folder.mkdir()
+    (folder / "index.md").write_text("[Space](a%20b.txt) [Percent](a%2520b.txt)")
+    (folder / "a b.txt").write_text("space")
+    (folder / "a%20b.txt").write_text("literal")
+    page.eval(f"previewFile({json.dumps(sid)}, 'docs%2520old/index.md')")
+    links = "document.querySelectorAll('.preview-markdown .file-open')"
+    page.wait_for(f"{links}.length === 2")
+    page.eval(f"{links}[0].click()")
+    page.wait_for("activeFile?.data?.text === 'space'")
+    click(page, ".tab-name")
+    page.eval(f"{links}[1].click()")
+    page.wait_for("activeFile?.data?.text === 'literal'")
+    assert page.eval("activeFile.data.path") == str(folder.resolve() / "a%20b.txt")
+
+
 def test_csv_row_numbers_scroll_with_their_data_below_the_fixed_header(preview):
     page, _, cwd = preview
     (cwd / "data.csv").write_text('a,b\n' + 'foo,bar\n"two\nlines",baz\n' * 40)

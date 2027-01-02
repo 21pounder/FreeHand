@@ -597,7 +597,7 @@
             ["Open in editor", () => editor(f.path, 1, sid)], "-", ["Copy path", () => copy(f.path, "path copied")]]);
         } else {
           const extra = [["Save as…", () => saveAs(f.path, sid)], ["Feedback", () => feedback(f.path)]];
-          void fileMenu(anchor, sid, f.path, extra);
+          void fileMenu(anchor, sid, fileHref(f.path), extra);
         }
       };
       const render = () => {
@@ -609,7 +609,7 @@
           const item = el("div", "file-row");
           const name = button("", async () => {
             select1(item);
-            if (f.directory) { folder = f.path; await load(); } else previewFile(sid, f.path);
+            if (f.directory) { folder = f.path; await load(); } else previewFile(sid, fileHref(f.path));
           }, f.directory ? "file-name folder" : "file-name");
           name.replaceChildren(el("span", "", f.name));
           // the same coloured mark a file has where a reply or a tab names it
@@ -796,7 +796,7 @@
             if (diff.cut) patch.append(text("Diff truncated"));
             list.querySelectorAll(".wb-row").forEach((r) => r.classList.toggle("on", r.dataset.path === file.path));
             detail.replaceChildren(row(text(staged ? "Staged" : "Working tree"),
-              button("Preview", () => previewFile(sid, data.root + "/" + file.path)),
+              button("Preview", () => previewFile(sid, fileHref(data.root + "/" + file.path))),
               button("Feedback", () => feedback(feedbackPath)),
               button("Editor", () => editor(data.root + "/" + file.path, 1, sid))), patch);
           };

@@ -1545,7 +1545,7 @@ function sentFileList(files, remove) {
   list.setAttribute("aria-label", "Attached files");
   for (const [i, file] of files.entries()) {
     const pill = el(remove ? "span" : "button", "sent-file");
-    if (!remove) { pill.type = "button"; pill.dataset.file = file.path; }
+    if (!remove) { pill.type = "button"; pill.dataset.file = fileHref(file.path); }
     pill.title = file.path;
     const type = el("span", "sent-file-type");
     type.innerHTML = fileIcon(file.name);
@@ -1622,6 +1622,10 @@ function userNode(ev, sent) {
   return node;
 }
 
+// The document endpoints interpret paths as links. Escape literal percent signs in filesystem names.
+const fileHref = (path) => path.replaceAll("%", "%25");
+const fileDisplayPath = (href) => href.replaceAll("%25", "%");
+
 // Keep the session with the click: opening a menu or waiting for the OS must not follow a later session switch.
 async function fileAction(sid, path, action) {
   try {
@@ -1666,7 +1670,7 @@ function fileClick(event) {
   if (!target) return;
   event.preventDefault();
   if (!view.session) { toast("Open a session to use this file."); return; }
-  const sid = view.session, path = target.dataset.file || target.dataset.path;
+  const sid = view.session, path = target.dataset.file || fileHref(target.dataset.path);
   if (event.type === "contextmenu" || target.classList.contains("file-more")) {
     void fileMenu(target, sid, path, [], event.target.closest(PICTURES));
   } else if (target.matches("img.md-img")) viewPicture({ target });
@@ -1864,7 +1868,7 @@ function showPictures(pictures, at) {
     if (desktop) stage.addEventListener("contextmenu", async (event) => {
       if (!loaded || event.target !== img) return;
       event.preventDefault();
-      const picture = img, current = pictures[at], { path } = current;
+      const picture = img, current = pictures[at], path = current.path && fileHref(current.path);
       const rows = [
         copyImageItem(picture, `${MOD}C`),
         ["Save image as…", () => savePicture(current), "", `${MOD}S`],
@@ -2808,7 +2812,9 @@ function previewIcon(name, label, action) {
 function previewFile(sid, path) {
   if (sid !== view.session) return;
   if (isImagePath(path)) {
-    void showPicture(authURL(`/api/sessions/${sid}/file?path=${encodeURIComponent(path)}`), baseName(path), path);
+    const displayPath = fileDisplayPath(path);
+    const url = authURL(`/api/sessions/${sid}/file?path=${encodeURIComponent(displayPath)}`);
+    void showPicture(url, baseName(displayPath), displayPath);
     return;
   }
   drawerRequest++;
@@ -2816,7 +2822,11 @@ function previewFile(sid, path) {
   if (!tab) {
     tab = { sid, path, loading: true, source: false, scroll: 0, id: ++fileTabSequence };
     fileTabs.push(tab);
-    if (fileTabs.length > 12) fileTabs.shift().panel?.remove();
+    if (fileTabs.length > 12) {
+      const oldest = fileTabs.shift();
+      releaseOffice(oldest);
+      oldest.panel?.remove();
+    }
   }
   if (activeFile === tab && view.drawer === "files" && tab.panel?.isConnected && !tab.loading) return;
   if (view.drawer === "files") savePreviewScroll();
@@ -2824,7 +2834,8 @@ function previewFile(sid, path) {
   drawFilePreview();
   if (tab.data || tab.error || tab.requested) return;
   tab.requested = true;
-  api(`/api/sessions/${sid}/file-preview?path=${encodeURIComponent(path)}`).then((data) => {
+  const sheet = tab.office?.sheet === undefined ? "" : `&sheet=${tab.office.sheet}`;    // a refresh keeps the worksheet
+  api(`/api/sessions/${sid}/file-preview?path=${encodeURIComponent(path)}${sheet}`).then((data) => {
     tab.data = tab.info = data;
   }).catch((err) => {
     tab.error = err.message;
@@ -2842,7 +2853,7 @@ function resolveMarkdownLinks(body, path) {
   const relative = (href) => !/^(?:[a-z][a-z0-9+.-]*:|[/\\~])/i.test(href);
   for (const button of body.querySelectorAll(".file-link [data-file]")) {
     const href = button.dataset.file;
-    if (relative(href)) button.dataset.file = joinPath(folder.replaceAll("%", "%25"), href);
+    if (relative(href)) button.dataset.file = joinPath(fileHref(folder), href);
   }
   // The image endpoint takes a filesystem path directly, including any literal % in the folder name.
   for (const img of body.querySelectorAll("img.md-img[data-path]")) {
@@ -2855,12 +2866,40 @@ function resolveMarkdownLinks(body, path) {
   }
 }
 
+// An Office view watches its size and the language. Those outlive its nodes unless they are stopped with the panel.
+function releaseOffice(tab) {
+  for (const stop of tab.officeDispose || []) stop();
+  tab.officeDispose = [];
+}
+// Office packages are data only: freehandOffice builds every node itself and never reads a document's markup.
+function officePreview(tab, panel) {
+  const { sid, path } = tab;
+  const file = `path=${encodeURIComponent(path)}`;
+  releaseOffice(tab);
+  panel.classList.add("preview-office");
+  freehandOffice.draw(panel, tab.data.document, {
+    dispose: tab.officeDispose,
+    url: (part) => authURL(`/api/sessions/${sid}/office-media?${file}&part=${encodeURIComponent(part)}`),
+    sheet: (index) => {                       // a workbook arrives one worksheet at a time
+      tab.office.sheet = index;                // the last choice wins: an answer for any other sheet is dropped
+      if (index === tab.data.document.active) return;
+      api(`/api/sessions/${sid}/file-preview?${file}&sheet=${index}`).then((data) => {
+        if (!fileTabs.includes(tab) || tab.office.sheet !== index) return;
+        tab.data = tab.info = data;
+        tab.panel?.remove();
+        tab.panel = null;
+        if (view.session === sid && view.drawer === "files" && activeFile === tab) drawFilePreview();
+      }).catch((err) => toast(err.message));
+    },
+  }, tab.office ||= {});
+}
 function drawFilePreview() {
   const tab = activeFile;
   if (!tab || tab.sid !== view.session) return;
   // A document-looking symlink can resolve to an image; the server's classification takes precedence.
   if (tab.data?.kind === "image") {
     fileTabs.splice(fileTabs.indexOf(tab), 1);
+    releaseOffice(tab);
     tab.panel?.remove();
     activeFile = fileTabs.filter((t) => t.sid === tab.sid).at(-1) || null;
     if (activeFile) drawFilePreview(); else closeDrawer();
@@ -2881,9 +2920,10 @@ function drawFilePreview() {
     const item = el("span", "file-tab" + (t === tab ? " current" : ""));
     const select = el("button", "tab-name");
     select.innerHTML = fileIcon(t.path);
-    select.append(el("span", "file-name", baseName(t.path)));
+    const label = fileDisplayPath(t.path);
+    select.append(el("span", "file-name", baseName(label)));
     select.type = "button";
-    select.title = t.path;
+    select.title = label;
     select.setAttribute("role", "tab");
     select.id = `file-tab-${t.id}`;
     select.setAttribute("aria-controls", `file-preview-panel-${t.id}`);
@@ -2903,10 +2943,11 @@ function drawFilePreview() {
     });
     const close = el("button", "icon", "×");
     close.type = "button";
-    close.setAttribute("aria-label", `Close ${baseName(t.path)}`);
+    close.setAttribute("aria-label", `Close ${baseName(label)}`);
     close.addEventListener("click", () => {
       savePreviewScroll();
       fileTabs.splice(fileTabs.indexOf(t), 1);
+      releaseOffice(t);
       t.panel?.remove();
       if (t === activeFile) activeFile = available[i + 1] || available[i - 1] || null;
       if (activeFile) {
@@ -2920,12 +2961,12 @@ function drawFilePreview() {
   const toolbar = el("div", "preview-toolbar");
   const files = previewIcon("folder", "Browse files", () => window.freehandWorkbench?.open("files"));
   const breadcrumb = el("div", "preview-breadcrumb");
-  const fullPath = tab.info?.path || tab.path;
+  const displayPath = fileDisplayPath(tab.path), fullPath = tab.info?.path || displayPath;
   breadcrumb.title = fullPath;
   const parent = baseName(fullPath.replaceAll("\\", "/").split("/").slice(0, -1).join("/"));
   if (parent && parent !== "/") breadcrumb.append(el("span", "preview-parent file-name", parent),
     el("span", "preview-separator", "›"));
-  const filename = el("span", "preview-filename file-name", baseName(tab.path));
+  const filename = el("span", "preview-filename file-name", baseName(displayPath));
   breadcrumb.append(filename);
   breadcrumb.addEventListener("contextmenu", (event) => {
     event.preventDefault(); void fileMenu(breadcrumb, tab.sid, tab.path);
@@ -2950,13 +2991,14 @@ function drawFilePreview() {
   toolbar.append(files, breadcrumb, tools);
   if (!tab.panel || tab.panelLoading !== tab.loading) {
     tab.panelLoading = tab.loading;
+    releaseOffice(tab);
     tab.panel?.remove();
     const panel = tab.panel = el("div", "file-preview");
     panel.id = `file-preview-panel-${tab.id}`;
     panel.setAttribute("aria-labelledby", `file-tab-${tab.id}`);
     panel.setAttribute("role", "tabpanel");
     panel.tabIndex = 0;
-    panel.setAttribute("aria-label", baseName(tab.path));
+    panel.setAttribute("aria-label", baseName(displayPath));
     panel.setAttribute("aria-busy", String(tab.loading));
     if (tab.loading) panel.append(el("p", "lede", "Loading file…"));
     else if (tab.error) {
@@ -3011,6 +3053,8 @@ function drawFilePreview() {
       frame.src = tab.data.preview_url;
       panel.classList.add("html-document");
       panel.append(frame);
+    } else if (tab.data.kind === "office") {
+      officePreview(tab, panel);
     } else if (tab.data.kind === "pdf") {
       const frame = el("iframe", "preview-pdf");
       frame.title = tab.data.name;
@@ -4756,7 +4800,7 @@ function saveDrafts({ accepted } = {}) {
     const edited = pending && draftsTouched.has(pending.key);
     const stored = JSON.parse(localStorage.getItem("freehand.drafts") || "{}");
     for (const key of draftsTouched) {
-      delete stored[key];  // Reinsert edits at the end: the cap below evicts in key order.
+      delete stored[key];  // Keep the edit order across saves.
       if (key in drafts) stored[key] = drafts[key];
     }
     draftsTouched.clear();
@@ -4766,8 +4810,7 @@ function saveDrafts({ accepted } = {}) {
       pending.savedText = [pending.text, drafts[pending.key]].filter(Boolean).join("\n\n");
       stored[pending.key] = pending.savedText;
     }
-    const keys = Object.keys(stored);
-    for (const key of keys.slice(0, Math.max(0, keys.length - 40))) delete stored[key];   // bounded
+    // The local service limits total bytes and reports save failures. Never evict another chat's unsent text.
     localStorage.setItem("freehand.drafts", JSON.stringify(stored));
     const withPending = (all, items) => items?.length
       ? { ...all, [pending.key]: [...items, ...(all[pending.key] || [])] } : all;
@@ -7226,19 +7269,16 @@ async function rewindPreview(id, n) {
       const current = await api(`${base}/changes`);
       if (!current.off && current.label === history[start].text.slice(0, 200) && !current.files.length) return current;
     }
-    throw Object.assign(new Error("This running service cannot preview this message. "
-      + "You can still choose whether to revert files; they will be checked when you confirm."),
-      { code: "preview_unsupported" });
+    return { files: [], legacy: true };
   }
   const owned = new Set(later.filter(event => event.type === "changes")
     .flatMap(event => (event.files || []).map(file => file.path)));
   const data = await api(`${base}/changes?commit=${encodeURIComponent(checkpoint.commit)}`);
   if (!Array.isArray(data.files)) throw new Error("The service returned an invalid file preview.");
-  return { ...data, files: data.files.filter(file => owned.has(file.path)), legacy: true,
-    partial: later.some(event => event.type === "changes" && event.files?.length >= 200) };
+  return { files: data.files.filter(file => owned.has(file.path)), legacy: true };
 }
 
-function confirmRewind(id, n) {
+function confirmRewind(id, n, refresh = false) {
   return openDialog((box, done) => {
     const form = el("form"), header = el("div", "rewind-header");
     const title = el("h2", "", "Confirm undo");
@@ -7254,7 +7294,7 @@ function confirmRewind(id, n) {
     const label = el("label", "rewind-option"), files = el("input");
     files.type = "checkbox";
     files.name = "revert-files";
-    let desiredFiles = false, requested = false, loading = false, conflicts = 0;
+    let desiredFiles = false, requested = false, loading = false, conflicts = 0, revision;
     label.append(files, el("span", "", "Revert file changes"));
     const listing = el("div", "rewind-files");
     const status = el("p", "rewind-status");
@@ -7275,8 +7315,9 @@ function confirmRewind(id, n) {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const revert = files.checked && !files.disabled;
-      if (confirm.disabled || !active()) return;
-      done({ what: revert ? "both" : "conversation", force: revert && conflicts > 0 });
+      if (confirm.disabled || (revert && !revision) || !active()) return;
+      done({ what: revert ? "both" : "conversation", force: revert && conflicts > 0,
+        revision: revert ? revision : undefined });
     });
     box.onkeydown = (event) => {
       if (event.key === "Enter" && event.target === box && !composing(event)) {
@@ -7295,7 +7336,7 @@ function confirmRewind(id, n) {
       listing.classList.toggle("not-restoring", !files.checked);
       if (desiredFiles && !requested) void load();
       if (loading) status.hidden = !desiredFiles;
-      confirm.disabled = loading && desiredFiles;
+      confirm.disabled = desiredFiles && !revision;
       relabel();
     });
     const load = async () => {
@@ -7303,12 +7344,13 @@ function confirmRewind(id, n) {
       status.hidden = false;
       requested = true;
       loading = true;
+      revision = undefined;
+      listing.replaceChildren();
       confirm.disabled = desiredFiles;
       try {
         const data = await rewindPreview(id, n);
         if (!Array.isArray(data.files)) throw new Error("The service returned an invalid file preview.");
         if (!active()) return;
-        listing.replaceChildren();
         for (const file of data.files) {
           const row = el("div", "rewind-file");
           const mark = el("span", "rewind-file-icon");
@@ -7329,6 +7371,13 @@ function confirmRewind(id, n) {
           else if (file.kept) row.append(el("span", "rewind-kept", "Keeps your changes"));
           listing.append(row);
         }
+        // An older service can show a list, but cannot check it again under the restore lock.
+        const hasRevision = typeof data.revision === "string" && data.revision.length > 0;
+        if (data.legacy || (data.files.length && !hasRevision)) {
+          throw Object.assign(new Error("Restart the local service to revert files, "
+            + "or uncheck the box to undo only the conversation."), { code: "preview_unsupported" });
+        }
+        revision = data.revision;
         const unavailable = Boolean(data.off) || !data.files.length;
         if (unavailable && document.activeElement === files) box.focus();
         files.disabled = unavailable;
@@ -7339,20 +7388,22 @@ function confirmRewind(id, n) {
         status.textContent = data.off || (conflicts
           ? `${plural(conflicts, "file")} also changed after the agent edited ${conflicts > 1 ? "them" : "it"}, in the `
             + "same places. Reverting replaces those changes; you can put them back afterwards."
-          : data.partial
-          ? "Some file changes may not be listed. Files are checked again when you confirm."
-          : data.files.length ? (data.legacy ? "Files are checked again when you confirm." : "")
-            : "No file changes to revert.");
+          : data.files.length ? "" : "No file changes to revert.");
         status.hidden = !status.textContent;
       } catch (error) {
         if (!active()) return;
-        // A missing preview is not a failed safety check and must not silently change the person's choice.
+        // Leave the choice checked so a failed preview never silently becomes a conversation-only rewind.
         files.disabled = false;
         files.checked = desiredFiles;
         status.hidden = false;
+        revision = undefined;
         recordDiag("rewind-preview", error.message);
-        status.replaceChildren(el("span", "", "File preview unavailable. Your selection has not changed."),
-          el("span", "rewind-error-detail", error.message));
+        status.replaceChildren();
+        if (error.code !== "preview_unsupported") {
+          status.append(el("span", "",
+            "File preview unavailable. Retry or uncheck the box to undo only the conversation."));
+        }
+        status.append(el("span", "rewind-error-detail", error.message));
         const retry = el("button", "btn", "Try again");
         retry.type = "button";
         retry.addEventListener("click", load);
@@ -7365,8 +7416,9 @@ function confirmRewind(id, n) {
         }
       }
       loading = false;
-      if (active()) confirm.disabled = false;
+      if (active()) confirm.disabled = files.checked && !revision;
     };
+    if (refresh) queueMicrotask(() => { if (active()) files.click(); });
   }, "rewind-dialog");
 }
 
@@ -7392,9 +7444,20 @@ const rewind = guard(async (n, text) => {
     return;
   }
   notice("");
-  const choice = await confirmRewind(id, n);
-  if (!choice || !current()) return;
-  const done = await api(`/api/sessions/${id}/rewind`, { n, what: choice.what, force: choice.force });
+  let done, refresh = false;
+  while (current()) {
+    const choice = await confirmRewind(id, n, refresh);
+    if (!choice || !current()) return;
+    try {
+      done = await api(`/api/sessions/${id}/rewind`, { n, ...choice });
+      break;
+    } catch (error) {
+      if (error.code !== "stale_preview") throw error;
+      if (!current() || dialog.open) return;
+      toast(error.message);
+      refresh = true;
+    }
+  }
   if (!current()) return;
   if (done.conversation) drawHistory(done.history);
   setState(done.state);

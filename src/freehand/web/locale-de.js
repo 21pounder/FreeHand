@@ -613,10 +613,9 @@ export default {
   "File access revoked": "Dateizugriff entzogen",
   "File path copied": "Dateipfad kopiert",
   "File preview": "Dateivorschau",
-  "File preview unavailable. Your selection has not changed.":
-    "Dateivorschau nicht verfügbar. Deine Auswahl bleibt unverändert.",
+  "File preview unavailable. Retry or uncheck the box to undo only the conversation.":
+    "Keine Dateivorschau. Erneut versuchen oder das Häkchen entfernen, um nur den Chat zurückzusetzen.",
   "Files": "Dateien",
-  "Files are checked again when you confirm.": "Die Dateien werden beim Bestätigen erneut geprüft.",
   "Filter sessions": "Sitzungen filtern",
   "Filter this folder": "Diesen Ordner filtern",
   "Find in this conversation": "In dieser Unterhaltung suchen",
@@ -1141,6 +1140,8 @@ export default {
     + "then reopen its address."]:
     "Starte den lokalen Dienst neu, um die Einstellungen für proaktive Fragen zu ändern. Beende freehand "
       + "web, starte es neu und öffne die Adresse erneut.",
+  "Restart the local service to revert files, or uncheck the box to undo only the conversation.":
+    "Zum Zurücksetzen der Dateien den lokalen Dienst neu starten. Für den Chat allein das Häkchen entfernen.",
   ["Restart the local service to use next-question suggestions. Reloading the window only "
       + "refreshes the interface."]:
     "Starte den lokalen Dienst neu, um Vorschläge für Folgefragen zu nutzen. Wenn du das Fenster "
@@ -1322,9 +1323,6 @@ export default {
   "Some attachments could not be added. Remove or reattach the failed files before sending.":
     "Einige Anhänge konnten nicht hinzugefügt werden. Entferne die betroffenen Dateien oder hänge "
       + "sie erneut an, bevor du die Nachricht sendest.",
-  "Some file changes may not be listed. Files are checked again when you confirm.":
-    "Möglicherweise sind nicht alle Dateiänderungen aufgeführt. Bei der Bestätigung werden die "
-      + "Dateien erneut geprüft.",
   "Some models have no known price, so the totals leave them out.":
     "Für einige Modelle sind keine Preise bekannt. Sie werden daher bei den Gesamtkosten nicht berücksichtigt.",
   "Some models have unknown pricing; totals are incomplete.":
@@ -1408,6 +1406,8 @@ export default {
   "The editor that Open in editor uses": "Der für „Im Editor öffnen“ verwendete Editor",
   "The file checkpoint is still being saved. Only the conversation will be undone.":
     "Der Datei-Prüfpunkt wird noch gespeichert. Nur die Unterhaltung wird zurückgesetzt.",
+  "The file preview changed. Review the updated list before confirming.":
+    "Die Dateivorschau hat sich geändert. Prüfe vor der Bestätigung die aktualisierte Liste.",
   "The files could not be restored: Cannot restore $1: a folder is in the way. No files were changed.":
     "Die Dateien konnten nicht wiederhergestellt werden: Ein Ordner blockiert die Wiederherstellung "
       + "von $1. Es wurden keine Dateien geändert.",
@@ -1492,10 +1492,6 @@ export default {
       + "manuellen Änderungen gehen verloren.",
   "This restores the file as it was before your last message.":
     "Die Datei wird auf den Stand vor deiner letzten Nachricht zurückgesetzt.",
-  ["This running service cannot preview this message. You can still choose whether to revert "
-      + "files; they will be checked when you confirm."]:
-    "Der aktuell laufende Dienst kann keine Vorschau dieser Nachricht anzeigen. Du kannst trotzdem "
-      + "entscheiden, ob die Dateien zurückgesetzt werden sollen. Sie werden bei der Bestätigung geprüft.",
   ["This running service cannot queue a separate turn. Your message has not been sent. Wait for "
       + "running tasks to finish, then restart the local service; reloading the window is not enough."]:
     "Der aktuell laufende Dienst kann keinen separaten Verarbeitungsschritt einreihen. Deine "
@@ -1972,4 +1968,19 @@ export default {
   "Stop the current step and send the waiting messages now":
     "Aktuellen Schritt stoppen und die wartenden Nachrichten jetzt senden",
   "The model has read it already.": "Das Modell hat die Nachricht bereits gelesen.",
+  "Previous slide": "Vorherige Folie",
+  "Next slide": "Nächste Folie",
+  "Hidden slide": "Ausgeblendete Folie",
+  "Formula without a saved result": "Formel ohne gespeichertes Ergebnis",
+  "No slides to display": "Keine Folien zum Anzeigen",
+  "Partial preview. Open the file in its app to see everything.":
+    "Teilvorschau. Öffne die Datei in ihrer App, um alles zu sehen.",
+  "Chart": "Diagramm",
+  "Diagram": "Schaubild",
+  "Picture": "Bild",
+  "Embedded object": "Eingebettetes Objekt",
+  "Shape": "Form",
+  "This document could not be previewed. Download it or open it with an app instead.":
+    "Für dieses Dokument konnte keine Vorschau erstellt werden. Lade das Dokument herunter oder öffne es "
+      + "mit einer App.",
 };
