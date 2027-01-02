@@ -132,6 +132,19 @@ def test_hiding_a_loading_terminal_keeps_it_hidden_and_preserves_focus(daily, st
         assert daily.eval("!held.some(r => r.body?.action === 'start')")
 
 
+def test_reopening_the_terminal_routes_typing_back_to_the_shell(daily):
+    terminal_requests(daily)
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    daily.wait_for("document.activeElement.matches('.term-input')")
+    click(daily, "[aria-label='Hide the terminal']")
+    assert daily.eval("document.activeElement === input")
+    key(daily, "j", 2)
+    daily.call("Input.insertText", {"text": "pwd"})
+    assert daily.eval("input.value") == "Unsent daily draft"
+    assert daily.eval("held.some(r => r.body?.action === 'input' && r.body.id === 'shell' && r.body.text === 'pwd')")
+
+
 @pytest.mark.parametrize("fail", [False, True])
 def test_terminal_input_waits_for_previous_writes_and_stops_on_error(daily, fail):
     terminal_requests(daily)
