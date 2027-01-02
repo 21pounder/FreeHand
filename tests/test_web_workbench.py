@@ -192,6 +192,39 @@ def test_git_line_feedback_quotes_the_selected_line_in_the_draft(client, chrome_
     assert client.hub.controller(sid).agent.meta["model_calls"] == 0
 
 
+@pytest.mark.parametrize("path, reference", [
+    ("ui/entry.txt", "entry.txt"),
+    ("ui-kit/entry.txt", "../ui-kit/entry.txt"),
+])
+def test_git_feedback_is_relative_to_the_conversation_folder(client, chrome_page, path, reference):
+    page, root = chrome_page, client.hub.cwd
+    git(root, "init", "-b", "main")
+    (root / "ui").mkdir()
+    (root / "ui-kit").mkdir()
+    (root / path).write_text("old\n")
+    git(root, "add", path)
+    git(root, "commit", "-m", "initial")
+    (root / path).write_text("new\n")
+    session.set_trust(root / "ui", True)
+    status, data = client.request("/api/sessions", {"cwd": str(root / "ui")})
+    assert status == 200, data
+    start(page, client, data["id"])
+    page.eval("freehandWorkbench.open('git')")
+    page.wait_for("Boolean(document.querySelector('.git-patch .d-add .d-num'))")
+    assert page.eval("document.querySelector('.git-files .wb-row').dataset.path") == path
+
+    number = "document.querySelector('.git-patch .d-add .d-num')"
+    feedback = ("[...document.querySelectorAll('.wb-review button')]"
+                ".find(b => b.textContent === freehandI18n.translate('Feedback'))")
+    for target, suffix in [(number, ":1"), (feedback, "")]:
+        page.eval(target + ".click()")
+        page.eval("$('dialog').querySelector('input').value = 'Check this'; "
+                  "$('dialog').querySelector('form').requestSubmit()")
+        page.wait_for("input.value.includes('Check this')")
+        assert page.eval("input.value").splitlines()[0] == f"Review: {reference}{suffix}"
+        page.eval("setInput('')")
+
+
 def test_port_change_restores_text_attachments_preferences_and_session(client, chrome_page, tmp_path):
     sid = create(client, True)
     start(chrome_page, client, sid)
@@ -729,6 +762,47 @@ def test_unstage_a_rename_restores_both_paths_and_keeps_other_files_staged(clien
     assert git(cwd, "diff", "--cached", "--name-status").splitlines() == ["A\tother.txt"]
     assert (cwd / "new.txt").read_text() == "original content\n"
     assert not (cwd / "old.txt").exists()
+
+
+def test_editing_a_commit_draft_in_another_tab_preserves_other_repositories(client, chrome_page, tmp_path):
+    page, other = chrome_page, tmp_path / "other"
+    other.mkdir()
+    for repo in (client.hub.cwd, other):
+        git(repo, "init", "-b", "main")
+        session.set_trust(repo, True)
+        (repo / "notes.txt").write_text("change")
+    start(page, client, create(client))
+    field = "document.querySelector('.git-message input')"
+    page.eval("freehandWorkbench.open('git')")
+    page.wait_for(f"!!{field}")
+
+    def edit(tab, text):
+        page.eval(f"{tab}.{field}.value = {json.dumps(text)}; {tab}.{field}.dispatchEvent(new {tab}.Event('input'))")
+        assert page.eval(f"{tab}.freehandStorage.flush()")
+
+    edit("window", "old")
+
+    sid = client.request("/api/sessions", {"cwd": str(other)})[1]["id"]
+    page.call("Runtime.evaluate", {"expression": f"window.other = open('/#{sid}'); void 0", "userGesture": True})
+    page.wait_for("other.document.readyState === 'complete' && !!other.freehandWorkbench "
+                  f"&& other.localStorage.getItem('freehand.lastSession') === {json.dumps(json.dumps(sid))}")
+    page.eval("other.freehandWorkbench.open('git')")
+    page.wait_for(f"!!other.{field}")
+    assert page.eval(f"other.{field}.value") == ""
+
+    drafts = "Object.values(JSON.parse(other.localStorage.getItem('freehand.commitDrafts')))"
+    for updated, second in (("updated", "second"), ("final", "")):
+        edit("window", updated)
+        page.wait_for(f"{drafts}.includes('{updated}')")
+        edit("other", second)
+        assert set(page.eval(drafts)) == ({updated, second} if second else {updated})
+
+    page.eval("other.close()")
+    page.eval("window.beforeReload = true; location.reload()")
+    page.wait_for("!window.beforeReload && !!window.freehandWorkbench && !!view.state")
+    page.eval("freehandWorkbench.open('git')")
+    page.wait_for(f"!!{field}")
+    assert page.eval(f"{field}.value") == "final"
 
 
 def test_failed_commit_keeps_edits_made_while_waiting(client, chrome_page):

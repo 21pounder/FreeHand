@@ -647,10 +647,16 @@ class Workbench:
                 patch = read_git(root, "-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv",
                                  "--no-color", "--ignore-submodules=dirty", *(["--cached"] if staged else []),
                                  "--", *paths)
-            return {"patch": patch[:400_000], "cut": len(patch) > 400_000, "path": path}
+            # Git paths start at the repository root, but the draft is read from the conversation's working folder.
+            return {"patch": patch[:400_000], "cut": len(patch) > 400_000, "path": path,
+                    "feedback_path": os.path.relpath(file, cwd).replace(os.sep, "/")}
         if action == "terminals":
-            return {"items": [t.read(int(data.get("after") or 0)) for t in self.terminals.values()
-                              if t.owner == c.dir.name and (not data.get("id") or data["id"] == t.id)]}
+            terms = [t for t in list(self.terminals.values())
+                     if t.owner == c.dir.name and (not data.get("id") or data["id"] == t.id)]
+            if data.get("summary") == "1":
+                # The panel polls the selected terminal separately, starting at its own cursor.
+                return {"items": [{"id": t.id, "name": t.name, "cwd": t.cwd} for t in terms]}
+            return {"items": [t.read(int(data.get("after") or 0)) for t in terms]}
         if action == "csv":
             path = inside(cwd, data.get("path", ""))
             require(path.is_file() and path.stat().st_size <= 2_000_000, "CSV preview is limited to 2 MB.")
@@ -932,7 +938,7 @@ class Workbench:
                         raise WorkbenchError(f"The local commit was created. {exc}", 409, code=exc.code) from None
                     raise
                 if operation == "merge-back":
-                    return gitflow.merge_back(root)
+                    return gitflow.merge_back(root, expected_branch=branch)
                 return {"output": out}
             elif operation == "commit":
                 message = data.get("message")
@@ -986,7 +992,7 @@ class Workbench:
                 require(target != root, "Cannot remove the current worktree.")
                 require(data.get("confirm") is True, "Confirm removing the clean worktree.")
                 self.idle_folder(target, terminals=True)
-                require(not any(Path(s.get("cwd") or "/").resolve() == target for s in all_records()),
+                require(not any(Path(s.get("cwd") or "/").resolve().is_relative_to(target) for s in all_records()),
                         "Move active conversations to Trash before removing their worktree.", 409)
                 out = git(root, "worktree", "remove", "--", str(target))
             elif operation in ("stash", "stash-pop"):

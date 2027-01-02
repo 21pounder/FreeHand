@@ -132,6 +132,47 @@ def test_hiding_a_loading_terminal_keeps_it_hidden_and_preserves_focus(daily, st
         assert daily.eval("!held.some(r => r.body?.action === 'start')")
 
 
+def test_reopening_the_terminal_routes_typing_back_to_the_shell(daily):
+    terminal_requests(daily)
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    daily.wait_for("document.activeElement.matches('.term-input')")
+    click(daily, "[aria-label='Hide the terminal']")
+    assert daily.eval("document.activeElement === input")
+    key(daily, "j", 2)
+    daily.call("Input.insertText", {"text": "pwd"})
+    assert daily.eval("input.value") == "Unsent daily draft"
+    assert daily.eval("held.some(r => r.body?.action === 'input' && r.body.id === 'shell' && r.body.text === 'pwd')")
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_terminal_input_waits_for_previous_writes_and_stops_on_error(daily, fail):
+    terminal_requests(daily)
+    daily.eval("void freehandPanels.terminal.show()")
+    daily.eval("held[0].resolve({items: [{id: 'a', cwd: '/tmp'}]})")
+    daily.wait_for("Boolean(document.querySelector('.term-tab.on'))")
+    daily.eval("""{
+      window.writes = () => held.filter(r => r.body?.action === 'input');
+      const field = document.querySelector('.term-input');
+      for (const text of ['FIRST', 'SECOND']) {
+        field.value = text;
+        field.dispatchEvent(new Event('input'));
+      }
+      field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));
+    }""")
+    assert daily.eval("writes().map(r => r.body.text)") == ["FIRST"]
+    if fail:
+        daily.eval("writes()[0].reject(new Error('Write failed'))")
+        daily.eval("new Promise(resolve => setTimeout(resolve, 0))")
+        assert daily.eval("writes().length") == 1
+    else:
+        daily.eval("writes()[0].resolve({})")
+        daily.wait_for("writes().length === 2")
+        daily.eval("writes()[1].resolve({})")
+        daily.wait_for("writes().length === 3")
+        assert daily.eval("writes().map(r => r.body.text)") == ["FIRST", "SECOND", "\r"]
+
+
 def test_repeated_terminal_open_does_not_create_multiple_shells(daily):
     terminal_requests(daily)
     daily.eval("freehandPanels.terminal.show(); freehandPanels.terminal.show(); void freehandPanels.terminal.show()")
@@ -141,6 +182,36 @@ def test_repeated_terminal_open_does_not_create_multiple_shells(daily):
     daily.eval("void freehandPanels.terminal.show()")
     assert daily.eval("held.filter(r => r.body?.action === 'start').length") == 1
     assert daily.eval("held.filter(r => !r.body).length") == 1
+
+
+def test_selecting_the_active_terminal_keeps_the_screen_and_focus(daily):
+    terminal_requests(daily)
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    poll = "held.find(r => r.path.includes('after='))"
+    daily.wait_for(f"Boolean({poll})")
+    daily.eval(f"{poll}.resolve({{items: [{{output:'ready', cursor:5, cwd:'/tmp', exit:null}}]}})")
+    visible = "document.querySelector('.terminal-screen').textContent.includes('ready')"
+    daily.wait_for(visible)
+    click(daily, ".term-tab.on button")
+    assert daily.eval(visible)
+    assert daily.eval("document.activeElement.matches('.term-input')")
+
+
+def test_returning_to_a_terminal_ignores_its_previous_poll(daily):
+    terminal_requests(daily)
+    daily.eval("void freehandPanels.terminal.show()")
+    daily.eval("""held[0].resolve({items: [{id: 'a', cwd: '/a'}, {id: 'b', cwd: '/b'}]});
+        window.pollsForA = () => held.filter(r => !r.body && new URL(r.path, location).searchParams.get('id') === 'a');
+        window.screenText = () => document.querySelector('.terminal-screen').textContent.trim();""")
+    daily.wait_for("pollsForA().length === 1")
+    daily.eval("for (const i of [1, 0]) document.querySelectorAll('.term-tab button:first-child')[i].click()")
+    daily.wait_for("pollsForA().length === 2")
+    reply = "{items: [{id: 'a', cwd: '/a', output: 'hello', cursor: 5}]}"
+    daily.eval(f"pollsForA()[1].resolve({reply})")
+    daily.wait_for("screenText() === 'hello'")
+    daily.eval(f"pollsForA()[0].resolve({reply})")
+    assert daily.eval("screenText()") == "hello"
 
 
 def test_worktree_setup_keeps_its_session_when_another_chat_is_open(client, chrome_page):
@@ -334,6 +405,34 @@ def test_additional_folders_in_the_project_picker_before_the_first_message(chrom
     page.wait_for(f"view.popupItems.some(item => item.key === {json.dumps(expected)})")
     assert page.eval("view.session === null")
     assert not page.exceptions and not client.hub.controllers and not srv.requests
+
+
+def test_terminal_fits_when_the_window_is_shorter_than_its_saved_height(daily):
+    terminal_requests(daily)
+    daily.eval("document.documentElement.style.setProperty('--term-height', '520px')")
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    poll = "held.find(r => r.path.includes('after='))"
+    daily.wait_for(f"Boolean({poll})")
+    daily.eval(f"{poll}.resolve({{items: [{{output:'line\\r\\n'.repeat(40), cursor:240, cwd:'/tmp', exit:null}}]}})")
+    daily.wait_for("document.querySelector('.terminal-screen').textContent.includes('line')")
+    daily.eval("Promise.all($('termdock').getAnimations().map(a => a.finished)).then(() => true)")
+    daily.set_viewport(680, 480)
+    assert daily.eval("$('termdock').getBoundingClientRect().bottom <= innerHeight")
+    assert daily.eval("document.querySelector('.terminal-screen .cursor').getBoundingClientRect().bottom <= "
+                      "document.querySelector('.terminal-screen').getBoundingClientRect().bottom")
+    daily.set_viewport(1160, 1200)
+    assert daily.eval("$('termdock').offsetHeight") == 520
+
+
+def test_terminal_keeps_its_dragged_height_beside_the_welcome(daily):
+    terminal_requests(daily)
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    daily.wait_for("Boolean(document.querySelector('.term-tab.on'))")
+    assert daily.eval("Boolean(document.querySelector('#log > .welcome'))")
+    daily.eval("document.documentElement.style.setProperty('--term-height', '560px')")
+    assert daily.eval("$('termdock').offsetHeight") == 560
 
 
 def test_terminal_failure_offers_retry_without_losing_the_draft(daily):

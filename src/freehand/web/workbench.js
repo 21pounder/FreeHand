@@ -38,16 +38,26 @@
   let openingFiles = null, workbenchRequest = 0;
   // a commit message being written outlives the Git panel being drawn again (a stage, an unstage, a refresh), one per
   // repository; it is let go once committed
-  const commitDrafts = new Map(Object.entries(recall("freehand.commitDrafts", {})));
+  const pendingCommitDrafts = new Map();
+  function commitDraft(root) {
+    return pendingCommitDrafts.get(root) ?? recall("freehand.commitDrafts", {})[root] ?? "";
+  }
   function saveCommitDrafts() {
+    if (!pendingCommitDrafts.size) return true;
     try {
-      localStorage.setItem("freehand.commitDrafts", JSON.stringify(Object.fromEntries(commitDrafts)));
+      // Another tab may have edited a different repository since this page opened.
+      const drafts = recall("freehand.commitDrafts", {});
+      for (const [root, text] of pendingCommitDrafts) {
+        if (text) drafts[root] = text;
+        else delete drafts[root];
+      }
+      localStorage.setItem("freehand.commitDrafts", JSON.stringify(drafts));
+      pendingCommitDrafts.clear();
       return true;
     } catch { return false; }
   }
   function setCommitDraft(root, text) {
-    if (text) commitDrafts.set(root, text);
-    else commitDrafts.delete(root);
+    pendingCommitDrafts.set(root, text);
     saveCommitDrafts();
   }
   const filesAt = new Map();                          // the Files list's folder and options, per conversation
@@ -717,7 +727,7 @@
         const tab = tabs.querySelector(".on");
         const result = await post("git", { action, ...extra }, sid);
         // Clear only the message that was committed, before the refreshed panel reads the draft.
-        if (action === "commit" && commitDrafts.get(data.root) === extra.message) setCommitDraft(data.root, "");
+        if (action === "commit" && commitDraft(data.root) === extra.message) setCommitDraft(data.root, "");
         if (result.output) toast(result.output.slice(-300));
         if (result.path) {
           await addProject(result.path);
@@ -777,13 +787,14 @@
               from: staged && file.index === "R" ? file.from : "",
               untracked: file.index === "?" ? "1" : "0" }, sid);
             if (id !== patchRequest || !active(list)) return;
+            const feedbackPath = diff.feedback_path || file.path;
             // coloured as the conversation's diffs are, and opened with the file rather than below the fold
             patch.innerHTML = diff.patch ? diffHtml(diff.patch) : "";
             patch.onclick = (event) => {
               const num = event.target.closest(".d-num");
               if (!num || Number(num.dataset.line) <= 0) return;
               const quote = num.parentElement.querySelector(".d-text")?.textContent || "";
-              feedback(file.path, num.dataset.line, quote);
+              feedback(feedbackPath, num.dataset.line, quote);
             };
             patch.onkeydown = (event) => {
               if (event.target.matches(".d-num") && (event.key === "Enter" || event.key === " ")) {
@@ -796,7 +807,7 @@
             list.querySelectorAll(".wb-row").forEach((r) => r.classList.toggle("on", r.dataset.path === file.path));
             detail.replaceChildren(row(text(staged ? "Staged" : "Working tree"),
               button("Preview", () => previewFile(sid, fileHref(data.root + "/" + file.path))),
-              button("Feedback", () => feedback(file.path)),
+              button("Feedback", () => feedback(feedbackPath)),
               button("Editor", () => editor(data.root + "/" + file.path, 1, sid))), patch);
           };
           for (const f of data.files) {
@@ -830,7 +841,7 @@
           const message = field("Commit message");
           message.wrap.classList.add("git-message");
           message.input.placeholder = "Commit message";
-          message.input.value = commitDrafts.get(data.root) || "";
+          message.input.value = commitDraft(data.root);
           message.input.addEventListener("input", () => setCommitDraft(data.root, message.input.value));
           const selectedPaths = (action) => {
             if (!chosen.size) throw new Error("Select files first.");

@@ -223,7 +223,7 @@
       if (!await sure(tr("Merge into the main folder?"),
         tr("The commits of $1 are merged into the branch checked out in $2. A merge that conflicts is "
             + "undone.", s.branch, short(main)), tr("Merge"))) return;
-      result = await post("git", { action: "merge-back", confirm: true });
+      result = await post("git", { action: "merge-back", confirm: true, branch: s.branch });
       toast(tr("Merged into $1", result.into));
     }
     await refresh();
@@ -552,9 +552,20 @@
     const starting = new Map();
     const live = (version, sid) => version === revision && sid === view.session && !dock.hidden;
     const screen = new T.Screen(24, 80, (reply) => send(reply));
-    const send = (text) => current && owner === view.session
-      && post("terminal", { action: "input", session: owner, id: current.id, text })
-      .catch((err) => { status.textContent = err.message; });
+    const inputs = new Map();
+    function send(text) {
+      if (!current || owner !== view.session) return;
+      const id = current.id, session = owner;
+      // Capture the destination now. If a write fails, don't submit a queued Enter on a partial line.
+      const previous = inputs.get(id) || Promise.resolve();
+      const next = previous.then(() => post("terminal", { action: "input", session, id, text }));
+      inputs.set(id, next);
+      const clear = () => { if (inputs.get(id) === next) inputs.delete(id); };
+      next.then(clear, (err) => {
+        clear();
+        if (current?.id === id && owner === session) status.textContent = err.message;
+      });
+    }
     const name = (t, i) => t.name || `${tr("Terminal")} ${i + 1}`;
     function drawTermTabs() {
       termTabs.replaceChildren(...list.map((t, i) => {
@@ -570,26 +581,31 @@
       termTabs.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
     function draw() { T.render(screen, screenNode); }
+    let selection = 0;
     function choose(t) {
-      current = t; cursor = 0; screen.reset(); draw(); drawTermTabs(); fit(true); poll();
+      if (current?.id !== t.id) {
+        selection += 1;   // A previous poll for this same id may still be in flight after switching back.
+        current = t; cursor = 0; screen.reset(); draw(); drawTermTabs(); fit(true); poll();
+      }
       if (!dock.hidden && !dialog.open) keys.focus();
     }
     async function poll() {
       if (!current || dock.hidden) return;
       const id = current.id, sid = owner, version = revision;
-      const request = `${version}:${id}`;
+      const request = `${version}:${selection}`;
       if (polling === request) return;
       polling = request;
       try {
         const found = (await get("terminals", { session: sid, id, after: cursor })).items[0];
-        if (!found || !live(version, sid) || current?.id !== id) return;
+        if (!found || polling !== request || !live(version, sid) || current?.id !== id) return;
         if (found.reset) screen.reset();
         if (found.output) { screen.write(found.output); lastOutput = Date.now(); draw(); }
         cursor = found.cursor;
         status.textContent = found.exit === null || found.exit === undefined ? short(found.cwd)
           : `${tr("Exited")} (${found.exit}) · ${short(found.cwd)}`;
-      } catch (err) { if (live(version, sid)) status.textContent = err.message; }
-      finally { if (polling === request) polling = null; }
+      } catch (err) {
+        if (polling === request && live(version, sid) && current?.id === id) status.textContent = err.message;
+      } finally { if (polling === request) polling = null; }
     }
     const tick = () => {
       clearTimeout(timer);
@@ -638,7 +654,7 @@
         return;
       }
       if (owner !== sid) { owner = sid; current = null; }
-      const found = await get("terminals", { session: sid });
+      const found = await get("terminals", { session: sid, summary: "1" });
       if (!live(version, sid)) return;
       list = found.items;
       if (!list.length) { await start(); return; }
@@ -677,6 +693,7 @@
     function show() {
       dock.hidden = false;
       layout();
+      if (current && owner === view.session && !dialog.open) keys.focus();
       if (loading?.version === revision) return loading.promise;
       const version = revision;
       status.textContent = tr("Loading…");
