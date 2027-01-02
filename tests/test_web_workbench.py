@@ -214,7 +214,8 @@ def test_git_feedback_is_relative_to_the_conversation_folder(client, chrome_page
     assert page.eval("document.querySelector('.git-files .wb-row').dataset.path") == path
 
     number = "document.querySelector('.git-patch .d-add .d-num')"
-    feedback = "[...document.querySelectorAll('.wb-review button')].find(b => b.textContent === 'Feedback')"
+    feedback = ("[...document.querySelectorAll('.wb-review button')]"
+                ".find(b => b.textContent === freehandI18n.translate('Feedback'))")
     for target, suffix in [(number, ":1"), (feedback, "")]:
         page.eval(target + ".click()")
         page.eval("$('dialog').querySelector('input').value = 'Check this'; "
