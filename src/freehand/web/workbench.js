@@ -34,6 +34,8 @@
     if (reset.size) keep("freehand.keybindings", saved);
   }
   let selected = "files";
+  // Only clicks on the same start page share a session. Leaving and returning invalidates even the same path.
+  let openingFiles = null, workbenchRequest = 0;
   // a commit message being written outlives the Git panel being drawn again (a stage, an unstage, a refresh), one per
   // repository; it is let go once committed
   const commitDrafts = new Map(Object.entries(recall("freehand.commitDrafts", {})));
@@ -76,6 +78,22 @@
     node.placeholder = placeholder;
     node.spellcheck = false;
     return node;
+  };
+  // Under an address: plain HTTP to another machine carries the key and the conversation in the clear.
+  const warnPlainHttp = (row, box) => {
+    const note = el("span", "plain-http",
+      tr("Plain HTTP is not encrypted: others on the network could read your API key and messages."));
+    note.setAttribute("role", "status");
+    const show = () => {
+      let url = null;
+      try { url = new URL(box.value.trim()); } catch { /* not an address yet */ }
+      note.hidden = url?.protocol !== "http:" || !url.hostname
+        || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    };
+    box.addEventListener("input", show);
+    show();
+    row.querySelector(".what").append(note);
+    return row;
   };
   const iconButton = (glyph, title, run, cls = "") => {
     const node = el("button", `icon ${cls}`.trim());
@@ -294,7 +312,24 @@
     const section = sections.find(([id]) => id === key);
     if (!section) return;
     selected = key;
-    const sid = view.session;
+    const request = ++workbenchRequest;
+    let sid = view.session;
+    if (key === "files" && !sid && view.cwd && !view.nextWorktree) {
+      try {
+        // openSession() closes the previous drawer, so finish creating and opening the session before drawing this one.
+        // ensureSession(openSession's carry mode) keeps the start page's draft and attachments in the new conversation.
+        if (openingFiles?.load !== sessionLoad) {
+          const pending = openingFiles = { load: sessionLoad, ready: ensureSession() };
+          const clear = () => { if (openingFiles === pending) openingFiles = null; };
+          pending.ready.then(clear, clear);
+        }
+        if (!await openingFiles.ready || request !== workbenchRequest) return;
+        sid = view.session;
+      } catch (error) {
+        if (request === workbenchRequest) toast(error.message);
+        return;
+      }
+    }
     const body = el("div", "workbench");
     body.dataset.section = key;
     openDrawer("workbench", section[1], [iconButton("refresh", "Refresh", () => open(key), "refresh")],
@@ -1959,7 +1994,8 @@
           rows.push(card(tr("Name"), tr("How it is listed here."), named));
           fieldsOf.api_base = textBox("", "url", "https://…/v1");
           fieldsOf.api_base.setAttribute("aria-label", tr("Address"));
-          rows.push(card(tr("Address"), tr("The service's API address, usually ending in /v1."), fieldsOf.api_base));
+          rows.push(warnPlainHttp(card(tr("Address"), tr("The service's API address, usually ending in /v1."),
+            fieldsOf.api_base), fieldsOf.api_base));
           const speaks = seg([["openai-chat", tr("OpenAI compatible")], ["anthropic", "Anthropic"]],
             config.provider, (v) => {
               config.provider = v;
@@ -1970,8 +2006,8 @@
         } else if (config.auth === "none") {
           fieldsOf.api_base = textBox(config.api_base || "", "url", "http://localhost…");
           fieldsOf.api_base.setAttribute("aria-label", tr("Address"));
-          rows.push(card(tr("Address"), tr("Where it runs on this computer."),
-            fieldsOf.api_base));
+          rows.push(warnPlainHttp(card(tr("Address"), tr("Where it runs on this computer."),
+            fieldsOf.api_base), fieldsOf.api_base));
         }
         // what a service's address leaves open (Amazon Bedrock's region, an Azure resource), and the name Azure
         // calls a model by: asked here and filled in when the connection is added
@@ -2392,8 +2428,8 @@
       showTiers();
       const connection = [
         card(tr("Protocol"), tr("How Freehand talks to the service"), provider),
-        entry("api_base", tr("Endpoint"),
-          tr("Empty: the service's own. OpenAI APIs usually include /v1."), "https://…"),
+        warnPlainHttp(entry("api_base", tr("Endpoint"),
+          tr("Empty: the service's own. OpenAI APIs usually include /v1."), "https://…"), fields.api_base),
         card(tr("Authentication"), tr("Automatic prefers ChatGPT on OpenAI's own endpoint. "
           + "Use API key for compatible services, or no authentication for a local server."), authentication),
         entry("api_key_env", tr("Key variable"), tr("Environment first, then saved credentials. "

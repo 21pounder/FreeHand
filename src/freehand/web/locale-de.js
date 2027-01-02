@@ -1,4 +1,15 @@
 export default {
+  "This connection does not support side questions.": "Diese Verbindung unterstützt keine Zwischenfragen.",
+  "Stopped after 2 minutes. The answer may be incomplete.":
+    "Nach 2 Minuten beendet. Die Antwort ist möglicherweise unvollständig.",
+  "The answer was cut off before it finished.": "Die Antwort wurde vor dem Ende abgeschnitten.",
+  "The model tried to use a tool instead of answering. Try rephrasing the question.":
+    "Das Modell wollte ein Werkzeug verwenden, statt zu antworten. Formulieren Sie die Frage um.",
+  "No answer was returned.": "Es kam keine Antwort zurück.",
+  "Side question": "Zwischenfrage",
+  "Side questions take text only.": "Zwischenfragen sind nur als Text möglich.",
+  "ask about the current context (separate request, tools disabled)":
+    "zum aktuellen Kontext fragen (separate Anfrage, Werkzeuge deaktiviert)",
   "$1 d": "$1 T.",
   "$1 turns · $2–$3 of $4": "$1 Runden · $2–$3 von $4",
   "Turn $1: $2": "Runde $1: $2",
@@ -165,7 +176,9 @@ export default {
   "Add “$1”": "„$1“ hinzufügen",
   "Added": "Hinzugefügt",
   "Additional folder added": "Zusätzlicher Ordner hinzugefügt",
+  "Additional folder added; file access is off": "Zusätzlicher Ordner hinzugefügt, Dateizugriff bleibt deaktiviert",
   "Additional folder removed": "Zusätzlicher Ordner entfernt",
+  "Additional folder removed and file access revoked": "Zusätzlicher Ordner entfernt und Dateizugriff entzogen",
   "Additional folders": "Zusätzliche Ordner",
   "Additional folders…": "Zusätzliche Ordner…",
   "Address": "Adresse",
@@ -595,6 +608,9 @@ export default {
   "Feedback added to draft": "Feedback zum Entwurf hinzugefügt",
   "Fetch": "Fetch",
   "Fewer providers": "Weniger Anbieter",
+  "File access allowed across this project": "Dateizugriff für das gesamte Projekt erlaubt",
+  "File access allowed for this conversation": "Dateizugriff für diese Unterhaltung erlaubt",
+  "File access revoked": "Dateizugriff entzogen",
   "File path copied": "Dateipfad kopiert",
   "File preview": "Dateivorschau",
   "File preview unavailable. Your selection has not changed.":
@@ -1027,6 +1043,8 @@ export default {
   "Pinned": "Angeheftet",
   "Pinned to the top": "Oben angeheftet",
   "Pinned to the top of the list": "Oben in der Liste angeheftet",
+  "Plain HTTP is not encrypted: others on the network could read your API key and messages.":
+    "HTTP ist nicht verschlüsselt: Andere im Netzwerk könnten deinen API-Schlüssel und deine Nachrichten lesen.",
   "Plan limits": "Tariflimits",
   "Pop stash": "Stash anwenden und entfernen",
   "Press keys…": "Tasten drücken…",
@@ -1173,6 +1191,9 @@ export default {
   "Reviewed ones leave this list; All still has them.":
     "Geprüfte Einträge verschwinden aus dieser Liste, bleiben aber unter „Alle“ sichtbar.",
   "Rewind": "Zurückspulen",
+  "Rewound, but no saved context was found, so the model may still remember some of what came after this message.":
+    "Zurückgespult, aber es wurde kein gespeicherter Kontext gefunden. Das Modell erinnert "
+      + "sich eventuell noch an Teile dessen, was nach dieser Nachricht kam.",
   "Rewound": "Zurückgespult",
   "Room between lines of lists and messages": "Zeilenabstand in Listen und Nachrichten",
   "Run `gcloud auth application-default login`, and install freehand-ai[vertex].":
@@ -1453,13 +1474,14 @@ export default {
       + "herunter oder öffne sie mit einer App.",
   "This is the folder Freehand was opened in: it stays":
     "In diesem Ordner wurde Freehand geöffnet. Er bleibt erhalten.",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Dadurch können höhere Kosten entstehen. Für jeden Vorschlag wird der jüngste Teil der Unterhaltung "
-      + "in einer separaten Anfrage an das Modell der jeweiligen Unterhaltung gesendet. Diese Anfrage wird "
-      + "im Kostenzähler der Unterhaltung nicht berücksichtigt. Bereits abgerechnete Tokens werden bei einem "
-      + "Abbruch nicht erstattet. Vorschläge werden nie automatisch gesendet.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Jeder Vorschlag sendet die Unterhaltung noch einmal an ihr Modell, in einer eigenen Anfrage, die "
+      + "nicht in der Kostenanzeige enthalten ist. Freehand sendet sie nur, wenn der Prompt-Cache "
+      + "voraussichtlich den größten Teil abdeckt, und beendet die Vorschläge in einer Unterhaltung, in der "
+      + "das nicht gelingt. Es können trotzdem geringe Kosten entstehen. Vorschläge werden nie automatisch "
+      + "gesendet.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Dieses Modell übernimmt die Standardwerte der Verbindung. Bleibt das Ausgabefeld leer, gilt "
       + "der Standardwert der Laufzeitumgebung.",
@@ -1504,6 +1526,9 @@ export default {
     "Tools von MCP-Servern. Das Modell greift aus bash mit freehand mcp darauf zu.",
   "Trash": "Papierkorb",
   "Trash is empty.": "Der Papierkorb ist leer.",
+  "Retry compaction and continue": "Erneut zusammenfassen und fortfahren",
+  "Your messages are saved. Retrying may incur charges.":
+    "Nachrichten gespeichert. Ein neuer Versuch kann Kosten verursachen.",
   "Try again": "Erneut versuchen",
   "Turn on the models to list. Until then the picker shows everything the service offers.":
     "Aktiviere die Modelle, die aufgelistet werden sollen. Bis dahin zeigt die Modellauswahl alle "
@@ -1544,6 +1569,9 @@ export default {
     "Verwende für den Schlüssel eine Variable in Großbuchstaben, etwa CUSTOM_API_KEY.",
   "Use folder name": "Ordnernamen verwenden",
   "Use for new conversations": "Für neue Unterhaltungen verwenden",
+  "Use HTTPS for a host outside your own network: plain HTTP would send the API key unencrypted.":
+    "Verwende HTTPS für einen Host außerhalb deines eigenen Netzwerks: HTTP würde den API-Schlüssel "
+      + "unverschlüsselt senden.",
   "Use worktree": "Worktree verwenden",
   "Use your ChatGPT plan": "ChatGPT-Abo nutzen",
   ["Uses api_base, api_key_env, accounts and optional anthropic_api_base. Overrides the endpoint; "
@@ -1633,6 +1661,11 @@ export default {
   "Your model. Your files. Room to get things done.": "Dein Modell. Deine Dateien. Platz für produktives Arbeiten.",
   "Your resource's name, as it appears in its endpoint address.":
     "Der Name deiner Ressource, wie er in der Endpunktadresse steht.",
+  ["Your shell took too long to start, so Freehand could not read the API keys set there. Save the key "
+    + "in Settings, or remove slow commands from your shell's startup files."]:
+    "Deine Shell hat zu lange zum Starten gebraucht, daher konnte Freehand die dort gesetzten "
+      + "API-Schlüssel nicht lesen. Speichere den Schlüssel in den Einstellungen oder entferne langsame "
+      + "Befehle aus den Startdateien deiner Shell.",
   "Your skills": "Deine Skills",
   "Zoom in": "Vergrößern",
   "Zoom level": "Zoomstufe",
@@ -1927,4 +1960,16 @@ export default {
   "Remove worktree?": "Worktree entfernen?",
   "Remove skill?": "Skill entfernen?",
   "restored": "Wiederhergestellt",
+  "Ask a side question": "Zwischenfrage stellen",
+  "Ask about this conversation without interrupting it. The model answers from what it has already seen.":
+    "Fragen Sie etwas zu dieser Unterhaltung, ohne sie zu unterbrechen. Das Modell antwortet anhand "
+      + "dessen, was es bereits gesehen hat.",
+  "Temporary: not saved, and cleared when the page reloads":
+    "Temporär: wird nicht gespeichert und beim Neuladen der Seite gelöscht",
+  "ask a side question without interrupting the model": "eine Zwischenfrage stellen, ohne das Modell zu unterbrechen",
+  "Add files and more": "Dateien und mehr hinzufügen",
+  "Send now": "Jetzt senden",
+  "Stop the current step and send the waiting messages now":
+    "Aktuellen Schritt stoppen und die wartenden Nachrichten jetzt senden",
+  "The model has read it already.": "Das Modell hat die Nachricht bereits gelesen.",
 };
