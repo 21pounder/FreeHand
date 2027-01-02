@@ -1489,13 +1489,13 @@ export default {
       + "ouvrez-le avec une application.",
   "This is the folder Freehand was opened in: it stays":
     "C’est le dossier dans lequel Freehand a été ouvert : il est conservé",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Cette option peut augmenter vos coûts. Pour chaque suggestion, le texte récent de la conversation "
-      + "est envoyé au modèle de la conversation concernée dans une requête distincte, non comptabilisée "
-      + "dans son compteur de coûts. Une annulation ne rembourse pas les tokens déjà facturés. Les "
-      + "suggestions ne sont jamais envoyées automatiquement.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Chaque suggestion envoie la conversation une fois de plus à son modèle, dans une requête distincte "
+      + "qui n’est pas comptée dans son coût affiché. Freehand ne l’envoie que si le cache de prompts doit "
+      + "en couvrir l’essentiel, et s’arrête dans une conversation où ce n’est pas le cas. Cela peut tout de "
+      + "même entraîner un léger coût. Les suggestions ne s’envoient jamais d’elles-mêmes.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ce modèle hérite des paramètres par défaut de la connexion. Si le champ de sortie est vide, la "
       + "valeur par défaut de l’environnement d’exécution s’applique.",

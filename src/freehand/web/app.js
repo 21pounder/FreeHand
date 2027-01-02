@@ -7730,9 +7730,10 @@ async function openSettings(tab = null, adding = null) {
           title: "Next question", question: "Enable next-question suggestions for all conversations?",
           enable: "Enable suggestions",
           detail: "Suggest a follow-up after each reply. Nothing is sent automatically.",
-          warning: "This may increase your costs. Each suggestion sends recent messages to that conversation's model "
-            + "in a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-            + "Suggestions never send themselves.",
+          warning: "Each suggestion sends the conversation to its model once more, in a separate request not "
+            + "included in its cost counter. Freehand sends it only when the prompt cache should cover most of it, "
+            + "and stops in a conversation where that fails. It can still add some cost. Suggestions never send "
+            + "themselves.",
           restart: "Restart the local service to use next-question suggestions. Reloading the window only refreshes "
             + "the interface.",
         });

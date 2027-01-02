@@ -45,7 +45,7 @@ from rich.table import Table
 from rich.text import Text
 
 from freehand import (__version__, attachments, brand, btw, cli, connections, export, hooks, inputs, meter, questions,
-                      rewinds, session, style, tui, updates, usercommands)
+                      rewinds, session, style, suggestions, tui, updates, usercommands)
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import (PRICING, Agent, Cancelled, Resume, SessionBusy, base_model, catalog_pricing,
                                     estimate_tokens, image_part, plan_signs)
@@ -85,6 +85,7 @@ COMMAND_GROUPS = [
         "/skills": "the skills a new session here is told about",
         "/add-dir": "add a folder to @ file completion",
         "/remove-dir": "remove an additional folder from @ file completion",
+        "/suggestions": "turn suggestions for your next message on or off",
         "/allow-dir": "allow or revoke file access for an additional folder",
         "/revoke-dir": "revoke file access for a folder in this conversation",
         "/theme": "dark or light colours, or auto (the terminal's)",
@@ -1575,6 +1576,7 @@ class Interactive:
             self.prefill = first
 
     def end_session(self) -> None:
+        self.dismiss_suggestion()
         hooks.run_event("on_session_end", {"session": self.dir.name, "cwd": str(self.cwd)}, cwd=self.cwd)
 
     def open(self, session_dir: Path, *, cwd: Path | None = None) -> None:
@@ -1584,6 +1586,10 @@ class Interactive:
             self.cwd = cwd
         self.dir = session_dir
         self.agent = Agent(session_dir)
+        self.suggestion = ""
+        self.suggestion_turn: str | None = None
+        self.suggestion_timer: threading.Timer | None = None
+        self.suggestions = suggestions.Suggestions(self.dir / ".state" / "suggestion.json", self.show_suggestion)
         if session_dir not in self.question_boxes:
             self.question_boxes[session_dir] = questions.Questions(self.queue_lock, self.refresh, self.send_answer)
         self.questions = self.question_boxes[session_dir]
@@ -2150,6 +2156,7 @@ class Interactive:
         return text, images, labels, problems
 
     def handle(self, text: str) -> str | None:
+        self.dismiss_suggestion()
         stripped = text.strip()
         literal = bool(text[:1].isspace())
         if not literal and stripped.startswith("!"):
@@ -2281,7 +2288,55 @@ class Interactive:
             self.renderer.user(text)
             self.start_turn(text)
 
+    def dismiss_suggestion(self) -> None:
+        with self.queue_lock:
+            if not self.suggestion_turn:
+                return
+            self.suggestion_turn = None
+            self.suggestion = ""
+            if self.suggestion_timer:
+                self.suggestion_timer.cancel()
+                self.suggestion_timer = None
+            self.suggestions.cancel()
+
+    def show_suggestion(self, result: dict[str, Any]) -> None:
+        with self.queue_lock:
+            if self.busy or self.suggestion_turn != result["turn"] or result["status"] == "pending":
+                return
+            if result["status"] == "ready" and session.load_settings().get("next_question") is True:
+                self.suggestion = suggestions.clean(result["text"])
+                self.refresh()
+            else:
+                self.suggestion_turn = None
+
+    def offer_suggestion(self) -> None:
+        if self.agent.cfg.get("next_question") is not True or not self.prompt:
+            return
+        turn = self.suggestion_turn = suggestions.turn_id(self.agent)
+
+        def request() -> None:
+            with self.queue_lock:
+                if self.suggestion_turn != turn:
+                    return
+                self.suggestion_timer = None
+                if (self.busy or not self.prompt or self.prompt.buffer.text or self.asking or self.prefill
+                        or not self.prompt.app.is_running or self.agent.locked_elsewhere()
+                        or session.load_settings().get("next_question") is not True):
+                    self.suggestion_turn = None
+                    return
+                try:
+                    result = self.suggestions.request(turn, self.agent)
+                except OSError:  # suggestions are optional, including when the cache cannot be reserved
+                    self.suggestion_turn = None
+                    return
+                self.show_suggestion(result)
+
+        self.suggestion_timer = threading.Timer(0.25, request)
+        self.suggestion_timer.daemon = True
+        self.suggestion_timer.start()
+
     def start_turn(self, text: str | Resume, images: list[tuple[str, bytes]] | None = None) -> None:
+        self.dismiss_suggestion()
         self.agent.reset_cancel()
         self.busy, self.stopping, self.quit_requested = True, False, False
         self.turns_started += 1
@@ -2314,6 +2369,7 @@ class Interactive:
                         if not pending:
                             finished = True
                             finish()
+                            self.offer_suggestion()
                             return
                     message = "\n\n".join(pending)
                     self.renderer.user(message if sent else "\n\n".join(typed))
@@ -2916,6 +2972,17 @@ class Interactive:
             self.undo()
         elif cmd == "/help":
             self.help()
+        elif cmd == "/suggestions":
+            current = int(session.read_settings().get("next_question") is True)
+            choices = [("Off", "no extra requests"),
+                       ("On", "after a reply, when the prompt cache should cover most of the request")]
+            pick = self.select("Suggest your next message", choices, initial=current, filterable=False,
+                               subtitle="For all conversations. Each suggestion sends the conversation to its model "
+                                        "once more, which may add some cost outside the session counter.")
+            if pick is not None and pick != current:
+                session.save_setting("next_question", pick == 1)
+                session.apply_conversation_settings(self.agent)
+                self.say("Suggestions: " + choices[pick][0].lower())
         elif cmd in ("/add-dir", "/remove-dir", "/allow-dir", "/revoke-dir"):
             self.additional_directory(arg, remove=cmd == "/remove-dir",
                                       access=False if cmd == "/revoke-dir" else

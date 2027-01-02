@@ -21,11 +21,10 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from freehand import attachments, btw, export, hooks, inputs, questions, rewinds, session, ui
+from freehand import attachments, btw, export, hooks, inputs, questions, rewinds, session, suggestions, ui
 from freehand.runtime import imagefiles, osutil
 from freehand.runtime.agent import Agent, Cancelled, Resume, SessionBusy, image_part
 from freehand.snapshots import SnapshotError, Snapshots
-from freehand.suggestions import Suggestions
 
 OUTPUT_MAX = 20000            # characters of a command's output sent to an interface; the whole is in the session
 TAIL_EVERY_S = 0.2            # how often a running command's output file is read for the interface
@@ -352,13 +351,15 @@ class Controller:
         self.mcp_names: list[str] | None = None
         self.mcp_refresh: str | None = None
         self.side: tuple[str, btw.Question] | None = None
-        self.suggestions = Suggestions(self.dir / ".state" / "suggestion.json", self.publish_suggestion)
+        self.suggestions = suggestions.Suggestions(self.dir / ".state" / "suggestion.json", self.publish_suggestion)
         try:
             marker = json.loads(osutil.read_text((self.dir / ".state" / "workbench.json")))
         except (OSError, ValueError):
             marker = {}
         self.suggestion_turn = (marker.get("turn_id") if isinstance(marker, dict)
                                 and marker.get("outcome") in ("replied", "done") else None)
+        if self.suggestion_turn and not suggestions.matches(self.agent, self.suggestion_turn):
+            self.suggestion_turn = None
         threading.Thread(target=self.watch, name="freehand-watch", daemon=True).start()
 
     # ---- what listeners get --------------------------------------------------------------------------------------- #
@@ -384,7 +385,8 @@ class Controller:
 
     def emit(self, event: dict[str, Any]) -> None:
         if event.get("type") == "turn_end":
-            self.suggestion_turn = uuid.uuid4().hex if event.get("status") in ("replied", "done") else None
+            self.suggestion_turn = (suggestions.turn_id(self.agent)
+                                    if event.get("status") in ("replied", "done") else None)
             try:
                 session._atomic_write_json(self.dir / ".state" / "workbench.json",
                                            {"outcome": event.get("status"), "time": time.time(),
@@ -590,7 +592,9 @@ class Controller:
             self.refresh_conversation_settings()
             if self.closed or self.busy or self.elsewhere or self.agent.cfg.get("next_question") is not True:
                 return {"turn": turn, "status": "disabled", "text": ""}
-            return self.suggestions.request(turn, self.agent.cfg, history(self.dir))
+            if not suggestions.matches(self.agent, turn) or self.locked_elsewhere():
+                return {"turn": turn, "status": "stale", "text": ""}
+            return self.suggestions.request(turn, self.agent)
 
     def publish_suggestion(self, result: dict[str, Any]) -> None:
         with self.lock:

@@ -1443,13 +1443,13 @@ export default {
     "Berkas ini berupa berkas biner atau bukan teks UTF-8. Unduh atau buka dengan aplikasi.",
   "This is the folder Freehand was opened in: it stays":
     "Freehand dibuka di folder ini, jadi folder ini tidak dapat dikeluarkan",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Biaya Anda mungkin bertambah. Untuk setiap saran, teks percakapan terbaru dikirim ke model "
-      + "percakapan tersebut dalam permintaan terpisah yang tidak masuk dalam hitungan biaya percakapan. "
-      + "Biaya token yang sudah ditagihkan tetap berlaku meski Anda membatalkan permintaan. Saran tidak "
-      + "pernah dikirim secara otomatis.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Setiap saran mengirim percakapan sekali lagi ke modelnya, dalam permintaan terpisah yang tidak "
+      + "termasuk dalam penghitung biaya. Freehand hanya mengirimnya jika cache prompt diperkirakan mencakup "
+      + "sebagian besar isinya, dan berhenti di percakapan yang gagal melakukannya. Tetap mungkin ada "
+      + "sedikit biaya. Saran tidak pernah terkirim sendiri.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Model ini mewarisi pengaturan bawaan koneksi. Jika kolom output kosong, pengaturan bawaan "
       + "runtime akan digunakan.",

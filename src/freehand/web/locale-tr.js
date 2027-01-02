@@ -1439,12 +1439,13 @@ export default {
     "Bu dosya ikili biçimde ya da metin kodlaması UTF-8 değil. Dosyayı indirin veya bir uygulamayla açın.",
   "This is the folder Freehand was opened in: it stays":
     "Bu klasör Freehand’in açıldığı klasör olduğu için kaldırılmaz",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Bu, maliyetlerinizi artırabilir. Her öneri için sohbetin son kısmı ayrı bir istekle ilgili sohbetin "
-      + "modeline gönderilir. Bu istek sohbetin maliyet sayacına dahil edilmez. İptal işlemi, zaten "
-      + "ücretlendirilmiş tokenların ücretini geri almaz. Öneriler hiçbir zaman kendiliğinden gönderilmez.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Her öneri, konuşmayı modeline bir kez daha gönderir; bu, maliyet sayacına dahil olmayan ayrı bir "
+      + "istektir. Freehand bunu yalnızca istem önbelleğinin büyük bölümünü karşılaması beklendiğinde "
+      + "gönderir ve bunun gerçekleşmediği konuşmada önerileri durdurur. Yine de küçük bir maliyet "
+      + "oluşabilir. Öneriler asla kendiliğinden gönderilmez.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Bu model bağlantının varsayılan ayarlarını devralır. Çıktı alanı boş bırakılırsa çalışma "
       + "ortamının varsayılan değeri kullanılır.",

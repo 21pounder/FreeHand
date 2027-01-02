@@ -1451,12 +1451,13 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "To plik binarny lub tekst w kodowaniu innym niż UTF-8. Pobierz go lub otwórz w aplikacji.",
   "This is the folder Freehand was opened in: it stays": "To folder, w którym otwarto Freehand. Pozostanie na liście",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Może to zwiększyć koszty. Każda sugestia wymaga wysłania ostatniego fragmentu rozmowy do modelu tej "
-      + "rozmowy w osobnym żądaniu, którego koszt nie jest uwzględniany w liczniku kosztów rozmowy. "
-      + "Anulowanie nie cofnie naliczonych już opłat za tokeny. Sugestie nigdy nie są wysyłane automatycznie.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Każda sugestia wysyła rozmowę jeszcze raz do jej modelu w osobnym żądaniu, którego nie obejmuje "
+      + "licznik kosztów. Freehand wysyła je tylko wtedy, gdy pamięć podręczna promptów powinna pokryć "
+      + "większość, i przestaje w rozmowie, w której to się nie uda. Nadal może to powodować niewielki "
+      + "koszt. Sugestie nigdy nie wysyłają się same.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ten model dziedziczy domyślne ustawienia połączenia. Jeśli pole wyjścia jest puste, obowiązuje "
       + "wartość domyślna środowiska uruchomieniowego.",

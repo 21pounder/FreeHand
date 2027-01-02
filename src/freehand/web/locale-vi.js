@@ -1429,13 +1429,13 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "Đây là tệp nhị phân hoặc văn bản không dùng mã hóa UTF-8. Hãy tải xuống hoặc mở bằng ứng dụng khác.",
   "This is the folder Freehand was opened in: it stays": "Thư mục này sẽ được giữ lại vì bạn đã mở Freehand tại đây",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Việc này có thể làm tăng chi phí của bạn. Mỗi gợi ý sẽ gửi nội dung trò chuyện gần đây đến mô hình "
-      + "của cuộc trò chuyện đó trong một yêu cầu riêng, không được tính vào bộ đếm chi phí của cuộc trò "
-      + "chuyện. Việc hủy không thể hoàn lại chi phí cho các token đã tính phí. Các gợi ý không bao giờ tự "
-      + "động được gửi.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Mỗi gợi ý gửi cuộc trò chuyện đến mô hình của nó thêm một lần, trong một yêu cầu riêng không tính "
+      + "vào bộ đếm chi phí. Freehand chỉ gửi khi bộ nhớ đệm prompt dự kiến bao phủ phần lớn nội dung, và "
+      + "dừng gợi ý trong cuộc trò chuyện mà điều đó không xảy ra. Vẫn có thể phát sinh một ít chi phí. Gợi "
+      + "ý không bao giờ tự gửi.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Mô hình này kế thừa cài đặt mặc định của kết nối. Nếu để trống trường đầu ra, mô hình sẽ dùng "
       + "giá trị mặc định của môi trường chạy.",

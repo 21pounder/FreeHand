@@ -1305,11 +1305,11 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "바이너리 파일이거나 UTF-8 텍스트가 아닙니다. 다운로드하거나 앱에서 여세요.",
   "This is the folder Freehand was opened in: it stays": "Freehand를 연 폴더이므로 제거할 수 없습니다",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "비용이 늘어날 수 있습니다. 제안을 생성할 때마다 최근 대화 내용을 해당 대화의 모델에 별도 요청으로 보냅니다. 이 요청의 비용은 대화 비용 집계에 포함되지 않습니다. 취소해도 "
-      + "이미 청구된 토큰 비용은 취소되지 않습니다. 제안이 자동으로 전송되는 일은 없습니다.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "제안할 때마다 대화를 해당 모델에 한 번 더 보냅니다. 별도의 요청이며 대화의 비용 표시에는 포함되지 않습니다. Freehand는 프롬프트 캐시로 대부분을 처리할 수 있을 때만 "
+      + "요청을 보내고, 그렇지 못한 대화에서는 제안을 중단합니다. 그래도 약간의 비용이 들 수 있습니다. 제안이 자동으로 전송되는 일은 없습니다.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "이 모델은 연결의 기본값을 상속합니다. 출력 값을 비워 두면 런타임 기본값이 적용됩니다.",
   "This month": "이번 달",

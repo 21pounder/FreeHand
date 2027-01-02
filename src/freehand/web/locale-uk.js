@@ -1448,12 +1448,13 @@ export default {
     "Це двійковий файл або текст у кодуванні, відмінному від UTF-8. Завантажте файл або відкрийте "
       + "його в застосунку.",
   "This is the folder Freehand was opened in: it stays": "У цій папці відкрито Freehand, тому вона залишиться",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Це може збільшити ваші витрати. Для кожної пропозиції останній фрагмент розмови надсилається її "
-      + "моделі окремим запитом, який не враховується в лічильнику витрат розмови. Скасування не скасовує "
-      + "вже нарахованої плати за токени. Пропозиції ніколи не надсилаються автоматично.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Для кожної підказки розмова ще раз надсилається її моделі окремим запитом, який не входить до "
+      + "лічильника витрат. Freehand надсилає його, лише якщо кеш запитів має покрити більшу частину, і "
+      + "припиняє підказки в розмові, де цього не сталося. Невеликі витрати все ж можливі. Підказки ніколи "
+      + "не надсилаються самі.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Ця модель успадковує типові налаштування підключення. Якщо поле виводу порожнє, "
       + "використовується типове значення середовища виконання.",

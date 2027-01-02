@@ -1446,12 +1446,13 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "Это двоичный файл или текст не в кодировке UTF-8. Скачайте файл или откройте его в приложении.",
   "This is the folder Freehand was opened in: it stays": "В этой папке был открыт Freehand, поэтому убрать её нельзя",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "Расходы могут увеличиться. Для каждой подсказки последние сообщения беседы отправляются её модели "
-      + "отдельным запросом. Его стоимость не учитывается в счётчике расходов беседы. Отмена не приведёт к "
-      + "возврату платы за уже учтённые токены. Подсказки никогда не отправляются автоматически.",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "Для каждой подсказки разговор ещё раз отправляется его модели отдельным запросом, который не входит "
+      + "в счётчик расходов. Freehand отправляет его, только если кэш запросов должен покрыть большую часть, "
+      + "и прекращает подсказки в разговоре, где этого не произошло. Небольшие расходы всё же возможны. "
+      + "Подсказки никогда не отправляются сами.",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "Эта модель наследует настройки подключения по умолчанию. Если лимит вывода не задан, "
       + "используется значение по умолчанию для среды выполнения.",

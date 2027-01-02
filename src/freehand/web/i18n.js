@@ -1256,10 +1256,11 @@
     "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
       "此文件是二进制文件或不是 UTF-8 文本，可以下载后查看。",
     "This is the folder Freehand was opened in: it stays": "这是 Freehand 启动时所在的文件夹，会一直保留",
-    ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-      + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-      + "Suggestions never send themselves."]:
-      "这可能会增加您的费用。每条建议会通过独立请求，将近期对话文字发给对应会话所用的模型，不计入会话内的费用统计。取消无法撤销已计费的 tokens。建议绝不会自动发送。",
+    ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+      + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+      + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+      "每条建议会把对话再发给对应的模型一次，这是独立请求，不计入会话内的费用统计。只有预计大部分内容能用上提示缓存时，Freehand "
+        + "才会发送；如果某个对话没用上缓存，就不再为它生成建议。仍可能产生少量费用。建议绝不会自动发送。",
     "This model inherits connection defaults. Empty output uses the runtime default.": "此模型沿用连接默认限额，输出上限留空时使用运行时默认值。",
     "This month": "本月",
     ["This replaces the entire file with the version from before your last message. Any later manual "

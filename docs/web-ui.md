@@ -126,11 +126,12 @@ add model tools, change messages, or introduce automatic agent workflows.
 - **Settings → General → Next question** optionally suggests your next message in grey after a reply. Off by
   default, with a cost warning: each suggestion is a separate model request. Only Tab or Right fills the editor,
   never sends. Clicking the hint only focuses the editor. Clearing the editor after accepting restores the same
-  suggestion, without another request.
+  suggestion, without another request. A suggestion is skipped when the
+  conversation's prompt cache should not cover most of the request.
   Escape explicitly dismisses it; attachments and IME composition also dismiss it. Switching sessions preserves
   already-generated suggestions: returning restores the cached result without another model request. Results are
   cached per completed turn, including failures and cancellations;
-  see [configuration](config.md#optional-next-question-suggestions-web-and-desktop).
+  see [configuration](config.md#optional-next-message-suggestions).
 
 - Images and text files attach their contents. Other desktop files (including spreadsheets and PDFs) appear as
   removable cards with a filename, type and size; macOS/Windows add a system thumbnail when available. They send

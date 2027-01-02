@@ -1305,11 +1305,11 @@ export default {
   "This is a binary file or not UTF-8 text. Download it or open it with an app instead.":
     "このファイルはバイナリファイルか、UTF-8 以外のテキストです。ダウンロードするか、アプリで開いてください。",
   "This is the folder Freehand was opened in: it stays": "Freehand を開いたときのフォルダーのため、取り除けません",
-  ["This may increase your costs. Each suggestion sends recent messages to that conversation's model in "
-    + "a separate request, not included in its cost counter. Cancelling cannot undo tokens already billed. "
-    + "Suggestions never send themselves."]:
-    "料金が増える場合があります。候補を生成するたびに、直近の会話のテキストがその会話のモデルに別のリクエストとして送信されます。その料金は会話の料金カウンターには含まれません。キャンセルしても、すでに課金"
-      + "されたトークンの料金は取り消せません。候補が自動で送信されることはありません。",
+  ["Each suggestion sends the conversation to its model once more, in a separate request not included "
+    + "in its cost counter. Freehand sends it only when the prompt cache should cover most of it, and "
+    + "stops in a conversation where that fails. It can still add some cost. Suggestions never send themselves."]:
+    "提案のたびに、会話をもう一度そのモデルへ送信します。これは別のリクエストで、会話の費用表示には含まれません。Freehand "
+      + "は、プロンプトキャッシュで大部分をまかなえる見込みがあるときだけ送信し、まかなえなかった会話では提案を止めます。それでも多少の費用がかかることがあります。提案が自動で送信されることはありません。",
   "This model inherits connection defaults. Empty output uses the runtime default.":
     "このモデルは接続のデフォルト設定を継承します。出力欄が空の場合は、ランタイムのデフォルト値が使われます。",
   "This month": "今月",
