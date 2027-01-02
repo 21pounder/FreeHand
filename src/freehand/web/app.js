@@ -2816,7 +2816,11 @@ function previewFile(sid, path) {
   if (!tab) {
     tab = { sid, path, loading: true, source: false, scroll: 0, id: ++fileTabSequence };
     fileTabs.push(tab);
-    if (fileTabs.length > 12) fileTabs.shift().panel?.remove();
+    if (fileTabs.length > 12) {
+      const oldest = fileTabs.shift();
+      releaseOffice(oldest);
+      oldest.panel?.remove();
+    }
   }
   if (activeFile === tab && view.drawer === "files" && tab.panel?.isConnected && !tab.loading) return;
   if (view.drawer === "files") savePreviewScroll();
@@ -2824,7 +2828,8 @@ function previewFile(sid, path) {
   drawFilePreview();
   if (tab.data || tab.error || tab.requested) return;
   tab.requested = true;
-  api(`/api/sessions/${sid}/file-preview?path=${encodeURIComponent(path)}`).then((data) => {
+  const sheet = tab.office?.sheet === undefined ? "" : `&sheet=${tab.office.sheet}`;    // a refresh keeps the worksheet
+  api(`/api/sessions/${sid}/file-preview?path=${encodeURIComponent(path)}${sheet}`).then((data) => {
     tab.data = tab.info = data;
   }).catch((err) => {
     tab.error = err.message;
@@ -2855,12 +2860,40 @@ function resolveMarkdownLinks(body, path) {
   }
 }
 
+// An Office view watches its size and the language. Those outlive its nodes unless they are stopped with the panel.
+function releaseOffice(tab) {
+  for (const stop of tab.officeDispose || []) stop();
+  tab.officeDispose = [];
+}
+// Office packages are data only: freehandOffice builds every node itself and never reads a document's markup.
+function officePreview(tab, panel) {
+  const { sid, path } = tab;
+  const file = `path=${encodeURIComponent(path)}`;
+  releaseOffice(tab);
+  panel.classList.add("preview-office");
+  freehandOffice.draw(panel, tab.data.document, {
+    dispose: tab.officeDispose,
+    url: (part) => authURL(`/api/sessions/${sid}/office-media?${file}&part=${encodeURIComponent(part)}`),
+    sheet: (index) => {                       // a workbook arrives one worksheet at a time
+      tab.office.sheet = index;                // the last choice wins: an answer for any other sheet is dropped
+      if (index === tab.data.document.active) return;
+      api(`/api/sessions/${sid}/file-preview?${file}&sheet=${index}`).then((data) => {
+        if (!fileTabs.includes(tab) || tab.office.sheet !== index) return;
+        tab.data = tab.info = data;
+        tab.panel?.remove();
+        tab.panel = null;
+        if (view.session === sid && view.drawer === "files" && activeFile === tab) drawFilePreview();
+      }).catch((err) => toast(err.message));
+    },
+  }, tab.office ||= {});
+}
 function drawFilePreview() {
   const tab = activeFile;
   if (!tab || tab.sid !== view.session) return;
   // A document-looking symlink can resolve to an image; the server's classification takes precedence.
   if (tab.data?.kind === "image") {
     fileTabs.splice(fileTabs.indexOf(tab), 1);
+    releaseOffice(tab);
     tab.panel?.remove();
     activeFile = fileTabs.filter((t) => t.sid === tab.sid).at(-1) || null;
     if (activeFile) drawFilePreview(); else closeDrawer();
@@ -2907,6 +2940,7 @@ function drawFilePreview() {
     close.addEventListener("click", () => {
       savePreviewScroll();
       fileTabs.splice(fileTabs.indexOf(t), 1);
+      releaseOffice(t);
       t.panel?.remove();
       if (t === activeFile) activeFile = available[i + 1] || available[i - 1] || null;
       if (activeFile) {
@@ -2950,6 +2984,7 @@ function drawFilePreview() {
   toolbar.append(files, breadcrumb, tools);
   if (!tab.panel || tab.panelLoading !== tab.loading) {
     tab.panelLoading = tab.loading;
+    releaseOffice(tab);
     tab.panel?.remove();
     const panel = tab.panel = el("div", "file-preview");
     panel.id = `file-preview-panel-${tab.id}`;
@@ -3011,6 +3046,8 @@ function drawFilePreview() {
       frame.src = tab.data.preview_url;
       panel.classList.add("html-document");
       panel.append(frame);
+    } else if (tab.data.kind === "office") {
+      officePreview(tab, panel);
     } else if (tab.data.kind === "pdf") {
       const frame = el("iframe", "preview-pdf");
       frame.title = tab.data.name;
