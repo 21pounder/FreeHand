@@ -565,8 +565,10 @@
     function draw() { T.render(screen, screenNode); }
     let selection = 0;
     function choose(t) {
-      selection += 1;   // A previous poll for this same id may still be in flight after switching back.
-      current = t; cursor = 0; screen.reset(); draw(); drawTermTabs(); fit(true); poll();
+      if (current?.id !== t.id) {
+        selection += 1;   // A previous poll for this same id may still be in flight after switching back.
+        current = t; cursor = 0; screen.reset(); draw(); drawTermTabs(); fit(true); poll();
+      }
       if (!dock.hidden && !dialog.open) keys.focus();
     }
     async function poll() {

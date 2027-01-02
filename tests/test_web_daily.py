@@ -184,6 +184,20 @@ def test_repeated_terminal_open_does_not_create_multiple_shells(daily):
     assert daily.eval("held.filter(r => !r.body).length") == 1
 
 
+def test_selecting_the_active_terminal_keeps_the_screen_and_focus(daily):
+    terminal_requests(daily)
+    key(daily, "j", 2)
+    daily.eval("held[0].resolve({items: [{id:'shell', cwd:'/tmp', exit:null}]})")
+    poll = "held.find(r => r.path.includes('after='))"
+    daily.wait_for(f"Boolean({poll})")
+    daily.eval(f"{poll}.resolve({{items: [{{output:'ready', cursor:5, cwd:'/tmp', exit:null}}]}})")
+    visible = "document.querySelector('.terminal-screen').textContent.includes('ready')"
+    daily.wait_for(visible)
+    click(daily, ".term-tab.on button")
+    assert daily.eval(visible)
+    assert daily.eval("document.activeElement.matches('.term-input')")
+
+
 def test_returning_to_a_terminal_ignores_its_previous_poll(daily):
     terminal_requests(daily)
     daily.eval("void freehandPanels.terminal.show()")
